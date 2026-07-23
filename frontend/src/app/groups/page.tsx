@@ -1,16 +1,18 @@
 'use client';
-// groups/page.tsx — shows all groups, lets you create or open one
+// groups/page.tsx — list all groups, create a group
 //
-// PHASE: Phase 1+ (all phases use this page unchanged)
+// REACT QUERY USED HERE:
+//   useQuery  → fetches the groups list (with caching)
+//   useMutation → creates a new group (POST)
 //
-// HOW IT WORKS:
-//   1. On load: check if logged in, fetch all groups
-//   2. Each group card shows: name, member count, message count, join status
-//   3. Create group: POST /groups
-//   4. Open/Join: POST /groups/:id/join (idempotent — ok if already member)
+// HOW TO UPDATE:
+//   - Change refetch behaviour: add refetchInterval to useQuery options
+//   - Add search: filter the `groups` array before .map()
+//   - Add delete group: add another useMutation for DELETE /groups/:id
 
-import { useEffect, useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { getGroups, createGroup, joinGroup } from '@/lib/api';
 import { isLoggedIn, getCurrentUser, logout } from '@/lib/auth';
 
@@ -25,56 +27,65 @@ interface GroupData {
 
 export default function GroupsPage() {
   const router = useRouter();
-  const [groups, setGroups] = useState<GroupData[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient(); // gives access to the cache
   const [newGroupName, setNewGroupName] = useState('');
-  const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const currentUser = typeof window !== 'undefined' ? getCurrentUser() : null;
 
   useEffect(() => {
-    if (!isLoggedIn()) { router.push('/auth'); return; }
-    fetchGroups();
+    if (!isLoggedIn()) router.push('/auth');
   }, []);
 
-  const fetchGroups = async () => {
-    try {
+  // ─── useQuery: fetch groups ──────────────────────────────────────────────
+  // queryKey: ['groups'] → the cache key. React Query stores the result under this key.
+  //   If another component also calls useQuery({ queryKey: ['groups'] }),
+  //   it gets the SAME cached data → only ONE network request.
+  //
+  // queryFn: the async function that fetches the data
+  //   React Query calls this automatically. You don't need useEffect.
+  //
+  // enabled: only run if the user is logged in
+  const { data: groups = [], isLoading } = useQuery<GroupData[]>({
+    queryKey: ['groups'],
+    queryFn: async () => {
       const res = await getGroups();
-      setGroups(res.data);
-    } catch {
-      router.push('/auth');
-    } finally {
-      setLoading(false);
-    }
-  };
+      return res.data;
+    },
+    enabled: isLoggedIn(),
+  });
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newGroupName.trim()) return;
-    setCreating(true);
-    try {
-      await createGroup({ name: newGroupName.trim() });
+  // ─── useMutation: create a group ────────────────────────────────────────
+  // useMutation is for actions that CHANGE data (POST, PUT, DELETE).
+  // mutationFn: the async function to run when mutation is triggered
+  // onSuccess: runs after the mutation succeeds
+  //   → invalidateQueries(['groups']) tells React Query:
+  //     "the 'groups' cache is now stale → refetch it"
+  //     Result: the groups list refreshes automatically after creating one.
+  const createMutation = useMutation({
+    mutationFn: (name: string) => createGroup({ name }),
+    onSuccess: () => {
+      // Invalidate = mark as stale = React Query will re-run the useQuery above
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
       setNewGroupName('');
       setShowCreate(false);
-      fetchGroups();
-    } finally {
-      setCreating(false);
-    }
+    },
+  });
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGroupName.trim()) return;
+    createMutation.mutate(newGroupName.trim()); // triggers mutationFn
   };
 
   const handleOpen = async (groupId: number) => {
-    try {
-      await joinGroup(groupId); // safe to call even if already a member
-    } catch { /* already member — that's fine */ }
+    try { await joinGroup(groupId); } catch { /* already a member */ }
     router.push(`/groups/${groupId}`);
   };
 
-  const handleLogout = () => {
-    logout();
-    router.push('/auth');
-  };
+  const handleLogout = () => { logout(); router.push('/auth'); };
 
-  if (loading) {
+  // isLoading = true only on the FIRST load (no cached data yet)
+  if (isLoading) {
     return (
       <div className="min-h-screen bg-gray-950 flex items-center justify-center">
         <div className="w-6 h-6 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
@@ -90,17 +101,13 @@ export default function GroupsPage() {
           <div className="flex items-center gap-3">
             <span className="text-xl">💬</span>
             <span className="text-white font-bold text-lg">ChatApp</span>
-            {/* Phase badge — helps during presentation */}
             <span className="bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 text-xs px-2 py-0.5 rounded-full">
               Phase 2 — Polling
             </span>
           </div>
           <div className="flex items-center gap-3">
             <span className="text-gray-400 text-sm">{currentUser?.name}</span>
-            <button
-              onClick={handleLogout}
-              className="text-gray-500 hover:text-red-400 text-sm transition"
-            >
+            <button onClick={handleLogout} className="text-gray-500 hover:text-red-400 text-sm transition">
               Logout
             </button>
           </div>
@@ -108,7 +115,6 @@ export default function GroupsPage() {
       </div>
 
       <div className="max-w-2xl mx-auto px-4 py-6">
-        {/* Header row */}
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-white">Groups</h1>
@@ -122,7 +128,6 @@ export default function GroupsPage() {
           </button>
         </div>
 
-        {/* Create group form — slides in when button clicked */}
         {showCreate && (
           <form onSubmit={handleCreate} className="bg-gray-900 border border-gray-800 rounded-xl p-4 mb-6">
             <h3 className="text-white font-medium mb-3">Create a new group</h3>
@@ -136,23 +141,18 @@ export default function GroupsPage() {
               />
               <button
                 type="submit"
-                disabled={creating || !newGroupName.trim()}
+                disabled={createMutation.isPending || !newGroupName.trim()}
                 className="bg-blue-600 hover:bg-blue-500 text-white px-4 rounded-lg text-sm disabled:opacity-50 transition"
               >
-                {creating ? '...' : 'Create'}
+                {createMutation.isPending ? '...' : 'Create'}
               </button>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="text-gray-400 hover:text-white px-3 rounded-lg text-sm transition"
-              >
+              <button type="button" onClick={() => setShowCreate(false)} className="text-gray-400 hover:text-white px-3 text-sm">
                 Cancel
               </button>
             </div>
           </form>
         )}
 
-        {/* Groups list */}
         {groups.length === 0 ? (
           <div className="text-center py-16">
             <div className="text-4xl mb-3">💬</div>
@@ -163,12 +163,8 @@ export default function GroupsPage() {
             {groups.map(group => {
               const isMember = group.members && group.members.length > 0;
               return (
-                <div
-                  key={group.id}
-                  className="bg-gray-900 border border-gray-800 hover:border-gray-700 rounded-xl p-4 flex items-center justify-between transition"
-                >
+                <div key={group.id} className="bg-gray-900 border border-gray-800 hover:border-gray-700 rounded-xl p-4 flex items-center justify-between transition">
                   <div className="flex items-center gap-3">
-                    {/* Avatar circle */}
                     <div className="w-10 h-10 bg-blue-600/20 rounded-full flex items-center justify-center text-blue-400 font-bold text-sm">
                       {group.name[0].toUpperCase()}
                     </div>
@@ -189,9 +185,7 @@ export default function GroupsPage() {
                   <button
                     onClick={() => handleOpen(group.id)}
                     className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
-                      isMember
-                        ? 'bg-gray-800 hover:bg-gray-700 text-white'
-                        : 'bg-blue-600 hover:bg-blue-500 text-white'
+                      isMember ? 'bg-gray-800 hover:bg-gray-700 text-white' : 'bg-blue-600 hover:bg-blue-500 text-white'
                     }`}
                   >
                     {isMember ? 'Open' : 'Join'}
