@@ -1,8 +1,9 @@
 'use client';
-// PHASE 1 — REST API ONLY
-// This is the simplest version: user must manually refresh to see new messages.
-// No real-time, no polling, no WebSocket.
-// Every action is a direct HTTP request (REST API call).
+// PHASE 2 — POLLING
+// Problem with Phase 1: users had to manually refresh to see new messages.
+// Solution: Every 10 seconds, the frontend automatically calls the API.
+// This is called POLLING — keep asking the server "anything new?"
+// Downside: wasteful. Even if nothing changed, we still make the request.
 
 import { useEffect, useState, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -11,34 +12,54 @@ import { isLoggedIn } from '@/lib/auth';
 import { Message, Group } from '@/types';
 
 export default function ChatPage() {
-  const params = useParams();       // reads the [id] from the URL, e.g. /groups/3 → id = "3"
-  const router = useRouter();       // lets us navigate to other pages
-  const groupId = Number(params.id); // convert "3" (string) to 3 (number)
+  const params = useParams();
+  const router = useRouter();
+  const groupId = Number(params.id);
 
-  const [messages, setMessages] = useState<Message[]>([]);  // list of messages shown on screen
-  const [group, setGroup] = useState<Group | null>(null);         // group info (name, etc.)
-  const [content, setContent] = useState('');               // what the user is typing
-  const [sending, setSending] = useState(false);            // disables send button while waiting
-  const messagesEndRef = useRef<HTMLDivElement>(null);       // reference to the bottom of the chat
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [group, setGroup] = useState<Group | null>(null);
+  const [content, setContent] = useState('');
+  const [sending, setSending] = useState(false);
+  const [lastFetch, setLastFetch] = useState<Date | null>(null);
+
+  // useRef stores a value that doesn't cause re-render when it changes.
+  // We use it for the interval ID so we can clear it on cleanup.
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
-    // This runs once when the page loads
     if (!isLoggedIn()) {
-      router.push('/auth'); // not logged in → send to login page
+      router.push('/auth');
       return;
     }
+
     fetchGroup();
     fetchMessages();
+
+    // ─── POLLING STARTS HERE ───────────────────────────────────────────
+    // setInterval(fn, ms) — calls fn every ms milliseconds
+    // Here: every 10,000ms = 10 seconds, re-fetch all messages
+    intervalRef.current = setInterval(() => {
+      fetchMessages();
+    }, 10000);
+    // ──────────────────────────────────────────────────────────────────
+
+    // Cleanup function: runs when user leaves this page (component unmounts)
+    // Without this, the interval keeps running even after navigating away!
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current); // stop the timer
+      }
+    };
   }, [groupId]);
 
-  // Auto-scroll to newest message whenever messages list changes
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   const fetchGroup = async () => {
     try {
-      const res = await getGroup(groupId); // GET /groups/:id
+      const res = await getGroup(groupId);
       setGroup(res.data);
     } catch {
       router.push('/groups');
@@ -47,8 +68,9 @@ export default function ChatPage() {
 
   const fetchMessages = async () => {
     try {
-      const res = await getMessages(groupId); // GET /groups/:id/messages
+      const res = await getMessages(groupId);
       setMessages(res.data.data);
+      setLastFetch(new Date()); // record when we last fetched
     } catch (err) {
       console.error('Failed to fetch messages:', err);
     }
@@ -60,9 +82,9 @@ export default function ChatPage() {
 
     setSending(true);
     try {
-      await sendMessage(groupId, content); // POST /groups/:id/messages
+      await sendMessage(groupId, content);
       setContent('');
-      await fetchMessages(); // re-fetch all messages to show the one we just sent
+      await fetchMessages(); // fetch immediately after send — don't wait 10s
     } finally {
       setSending(false);
     }
@@ -70,21 +92,22 @@ export default function ChatPage() {
 
   return (
     <div className="min-h-screen bg-gray-900 flex flex-col">
-      {/* Header */}
-      <div className="bg-gray-800 p-4 flex items-center gap-3">
-        <button
-          onClick={() => router.push('/groups')}
-          className="text-gray-400 hover:text-white"
-        >
-          ← Back
-        </button>
-        <h1 className="text-white font-bold">{group?.name}</h1>
-        <span className="ml-auto text-yellow-500 text-xs">
-          Phase 1 — REST only (refresh to see new messages)
-        </span>
+      <div className="bg-gray-800 p-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <button onClick={() => router.push('/groups')} className="text-gray-400 hover:text-white">
+            ← Back
+          </button>
+          <h1 className="text-white font-bold">{group?.name}</h1>
+        </div>
+        {/* This timestamp in the header PROVES polling is working — watch it update every 10s */}
+        {lastFetch && (
+          <span className="text-gray-500 text-xs">
+            Last updated: {lastFetch.toLocaleTimeString()}
+            <span className="ml-2 text-yellow-500">(polling every 10s)</span>
+          </span>
+        )}
       </div>
 
-      {/* Messages */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {messages.map(msg => (
           <div
@@ -111,7 +134,6 @@ export default function ChatPage() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input */}
       <form onSubmit={handleSend} className="bg-gray-800 p-4 flex gap-3">
         <input
           value={content}
