@@ -3,34 +3,113 @@
 
 ---
 
-## HOW TO READ THIS FILE
-- Each section = one concept
-- "WHERE" = which file, which line
-- "WHY" = why we did it this way
-- "HOW TO CHANGE" = what you'd touch if requirements changed
-- "EXPLAIN IT AS" = how to say it in your presentation
+## HOW THE APP EVOLVES (The Big Story)
+
+```
+Phase 1: REST API — "You ask, I answer"
+  Problem: You must manually refresh to see new messages.
+
+Phase 2: Polling — "I keep asking every 10 seconds"
+  Problem: Wasteful — makes requests even when nothing changed.
+           100 users × 6 req/min = 600 useless requests/min.
+
+Phase 3: WebSocket — "Server pushes instantly"
+  Problem: Hard to scale. 1 server can't hold millions of connections.
+
+Phase 4: Background Jobs + AI — "Smart automation"
+  BullMQ + Redis + Gemini AI generates daily chat summaries.
+  Jobs run in the background so they don't slow down the API.
+
+Phase 5: Distributed Workers — "Scale it like production"
+  Split into separate queues + workers. Each scales independently.
+```
 
 ---
 
-## THE BIG PICTURE — HOW THE APP EVOLVES
+## GIT BRANCH STRUCTURE
 
+```bash
+main                          # initial scaffolding
+feature/rest-chat             # Phase 1: REST only, no real-time
+feature/chat-polling          # Phase 2: + setInterval polling (YOU ARE HERE)
+feature/chat-websocket        # Phase 3: + Socket.IO WebSocket
+feature/chat-summary          # Phase 4: + BullMQ + Gemini AI
 ```
-Phase 1: REST API
-  Client asks → Server answers → Connection closes
-  Problem: You only see new messages if you refresh manually.
 
-Phase 2: Polling
-  Client asks every 10 seconds automatically
-  Problem: Wasteful — 99% of requests return nothing new.
-
-Phase 3: WebSocket (real-time)
-  Permanent pipe — server PUSHES messages to client instantly
-  Problem: Hard to scale to millions of users on one server.
-
-Phase 4: AI Summary (background jobs)
-  A scheduled job runs every 24 hours → reads messages → asks Gemini AI → posts summary
-  Problem solved: Off-load heavy AI work to a background queue (BullMQ).
+### HOW TO SWITCH PHASES:
+```bash
+git checkout feature/rest-chat       # show Phase 1
+git checkout feature/chat-polling    # show Phase 2
+git checkout feature/chat-websocket  # show Phase 3
+git checkout feature/chat-summary    # show Phase 4
 ```
+
+### HOW TO SEE EXACTLY WHAT CHANGED BETWEEN PHASES:
+```bash
+# What did Phase 2 add on top of Phase 1?
+git diff feature/rest-chat feature/chat-polling
+
+# What did Phase 3 add on top of Phase 2?
+git diff feature/chat-polling feature/chat-websocket
+```
+
+---
+
+## RUNNING THE APP
+
+```bash
+# Terminal 1 — Backend (port 3000)
+cd backend
+npm run start:dev        # watches files, auto-restarts on save
+
+# Terminal 2 — Frontend (port 3001)
+cd frontend
+npm run dev
+
+# Database GUI (see all data visually)
+cd backend
+npx prisma studio        # opens http://localhost:5555
+```
+
+---
+
+## HOW TO TEST — STEP BY STEP
+
+### TEST PHASE 1 (REST API):
+> Branch: feature/rest-chat
+
+1. Go to http://localhost:3001
+2. Register a new user (name, email, password)
+3. You're now on the Groups page
+4. Click "New Group" → create "Test Group"
+5. Click Open → you're in the chat
+6. Type a message → click Send
+7. **PROOF it's Phase 1:** Open a second browser tab with the SAME URL.
+   Send a message in tab 1. Tab 2 does NOT update automatically.
+   You must manually refresh tab 2 to see the message.
+   **This is the Phase 1 problem.**
+
+### TEST PHASE 2 (Polling):
+> Branch: feature/chat-polling
+
+1. Open http://localhost:3001 in two browser windows side by side
+2. Log in as User A in window 1
+3. Register a NEW account (User B) in window 2
+4. Both join the same group
+5. User A sends a message
+6. **Watch the header in window 2** — it shows a countdown "Next fetch in 9s, 8s, 7s..."
+7. When it hits 0 → message appears in window 2 automatically!
+8. **This is the Phase 2 improvement** — no manual refresh needed.
+9. **Check browser DevTools** (F12 → Network tab):
+   Every 10 seconds you'll see a new GET request to `/groups/:id/messages`
+   Even when no new messages arrived. That's the inefficiency.
+
+### WHAT TO SHOW IN YOUR PRESENTATION:
+- Open DevTools → Network tab
+- Wait 30 seconds → show 3 identical GET requests firing automatically
+- Say: "This is polling. Every 10 seconds, regardless of whether anything changed"
+- Say: "With 100 users, that's 600 requests per minute doing nothing useful"
+- Say: "Phase 3 fixes this with WebSockets — server pushes only when something changes"
 
 ---
 
@@ -38,557 +117,479 @@ Phase 4: AI Summary (background jobs)
 
 ```
 chat-app/
-├── backend/          ← NestJS (Node.js) server
-│   ├── src/
-│   │   ├── main.ts              ← App entry point. Starts the server.
-│   │   ├── app.module.ts        ← ROOT module. Lists every feature.
-│   │   ├── database/            ← Prisma connection to PostgreSQL
-│   │   ├── auth/                ← Register + Login APIs
-│   │   ├── groups/              ← Create/Join/List groups
-│   │   ├── messages/            ← Send/Get messages
-│   │   ├── chat/                ← WebSocket gateway (Phase 3)
-│   │   └── summary/             ← BullMQ AI jobs (Phase 4)
-│   └── prisma/
-│       └── schema.prisma        ← Database table definitions
+├── NOTES.md                        ← YOU ARE HERE
+├── backend/
+│   ├── .env                        ← secret keys (never commit this)
+│   ├── prisma/
+│   │   └── schema.prisma           ← database table definitions
+│   └── src/
+│       ├── main.ts                 ← starts the server
+│       ├── app.module.ts           ← root module (lists all features)
+│       ├── database/
+│       │   └── database.service.ts ← Prisma client wrapper
+│       ├── auth/
+│       │   ├── auth.controller.ts  ← POST /auth/register, /auth/login
+│       │   ├── auth.service.ts     ← register + login logic
+│       │   ├── auth.module.ts      ← wires auth together
+│       │   ├── dto/                ← validation shapes
+│       │   ├── guards/             ← JwtAuthGuard (protects routes)
+│       │   └── strategies/         ← JWT verification logic
+│       ├── groups/
+│       │   ├── groups.controller.ts← GET/POST /groups
+│       │   ├── groups.service.ts   ← create, join, leave, list
+│       │   └── groups.module.ts
+│       ├── messages/
+│       │   ├── messages.controller.ts← GET/POST /groups/:id/messages
+│       │   ├── messages.service.ts ← send, get with pagination
+│       │   └── messages.module.ts
+│       ├── chat/                   ← Phase 3: WebSocket gateway
+│       └── summary/                ← Phase 4: BullMQ AI jobs
 │
-└── frontend/         ← Next.js (React) app
+└── frontend/
     └── src/
         ├── app/
-        │   ├── auth/page.tsx        ← Login & Register page
-        │   ├── groups/page.tsx      ← List of groups
-        │   └── groups/[id]/page.tsx ← The actual chat screen
+        │   ├── layout.tsx          ← wraps every page (html, body tags)
+        │   ├── page.tsx            ← "/" → redirects to /groups
+        │   ├── auth/page.tsx       ← login & register form
+        │   ├── groups/page.tsx     ← list all groups
+        │   └── groups/[id]/page.tsx← the chat screen
         ├── lib/
-        │   ├── api.ts               ← All HTTP calls (axios)
-        │   ├── auth.ts              ← Save/read JWT token
-        │   └── socket.ts            ← WebSocket connection (Phase 3)
-        └── types/index.ts           ← TypeScript shapes (User, Group, Message)
+        │   ├── api.ts              ← ALL http calls (axios)
+        │   ├── auth.ts             ← save/read JWT + user from localStorage
+        │   └── socket.ts           ← WebSocket connection (Phase 3+)
+        └── types/index.ts          ← TypeScript interfaces
 ```
 
 ---
 
-## PHASE 1 — REST API
+## PHASE 1 — REST API — DEEP DIVE
 
 ### What is REST?
 REST = Representational State Transfer.
-It's a style of building APIs using HTTP.
-Every action is a URL + HTTP method:
+A style of API design where: URL = resource, HTTP method = action.
 
-| What you want to do  | Method | URL                          |
-|----------------------|--------|------------------------------|
-| Register a new user  | POST   | /auth/register               |
-| Login               | POST   | /auth/login                  |
-| Create a group      | POST   | /groups                      |
-| Get all groups      | GET    | /groups                      |
-| Join a group        | POST   | /groups/:id/join             |
-| Send a message      | POST   | /groups/:id/messages         |
-| Get messages        | GET    | /groups/:id/messages         |
+| Action               | Method | URL                          | Auth needed? |
+|----------------------|--------|------------------------------|--------------|
+| Register             | POST   | /auth/register               | No           |
+| Login                | POST   | /auth/login                  | No           |
+| Create group         | POST   | /groups                      | Yes (JWT)    |
+| Get all groups       | GET    | /groups                      | Yes          |
+| Get group details    | GET    | /groups/:id                  | Yes          |
+| Join a group         | POST   | /groups/:id/join             | Yes          |
+| Leave a group        | DELETE | /groups/:id/leave            | Yes          |
+| Send a message       | POST   | /groups/:id/messages         | Yes          |
+| Get messages         | GET    | /groups/:id/messages         | Yes          |
 
-### What is NestJS?
-NestJS is a framework for Node.js that organizes your code into:
-- **Controllers** — handle incoming HTTP requests (the "door")
-- **Services** — contain the business logic (the "brain")
-- **Modules** — group related Controllers + Services into a "box"
-
-Request flow:
+### Request Journey (Full Trace):
 ```
-Browser → Controller → Service → Database (Prisma) → PostgreSQL
-                ↑
-         Guards (JWT check)
+1. User types "hello" → clicks Send
+2. frontend/src/app/groups/[id]/page.tsx → handleSend()
+3. frontend/src/lib/api.ts → sendMessage(groupId, "hello")
+   → axios.post('http://localhost:3000/groups/5/messages', { content: "hello" })
+   → Automatically adds header: Authorization: Bearer eyJ...
+4. backend/src/auth/guards/jwt-auth.guard.ts
+   → reads Bearer token → verifies signature → finds user in DB
+   → sets request.user = { id: 3, name: "Arab", email: "..." }
+5. backend/src/messages/messages.controller.ts → create()
+   → @CurrentUser() gets user from request.user
+   → calls messagesService.create(3, 5, { content: "hello" })
+6. backend/src/messages/messages.service.ts → create()
+   → checks GroupMember table: is user 3 in group 5?
+   → db.message.create({ content: "hello", userId: 3, groupId: 5 })
+7. Response: 201 Created { id: 42, content: "hello", user: {...} }
+8. Frontend: clear input, fetchMessages() to show the new message
 ```
 
----
+### KEY CONCEPTS — PHASE 1:
 
-### FILE-BY-FILE BREAKDOWN — BACKEND
+**NestJS Module System:**
+```
+Module = a box that groups related code
+├── Controller = handles HTTP requests ("the door")
+├── Service = business logic ("the brain")
+└── Module imports other Modules it needs
 
-#### `backend/src/main.ts`
-**What it does:** Starts the entire NestJS app on port 3000.
-**Key lines to know:**
+AppModule (root)
+├── DatabaseModule
+├── AuthModule
+├── GroupsModule
+└── MessagesModule
+```
+
+**What is Prisma (ORM)?**
+ORM = Object-Relational Mapper. Turns TypeScript into SQL.
 ```typescript
-app.enableCors()
-// Allows the frontend (localhost:3001) to call the backend (localhost:3000)
-// Without this, browsers block cross-origin requests (CORS policy)
+// You write:
+db.message.findMany({ where: { groupId: 5 }, take: 50 })
 
-app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }))
-// Every incoming request body is automatically validated
-// whitelist: true → strips out any fields that aren't in the DTO
-// transform: true → converts "3" (string) to 3 (number) automatically
-
-app.useGlobalFilters(new GlobalExceptionFilter())
-// Catches any error thrown anywhere in the app and sends a clean JSON response
+// Prisma generates:
+SELECT * FROM messages WHERE group_id = 5 LIMIT 50;
 ```
-**HOW TO CHANGE:** Change `port` to use a different port number.
-
----
-
-#### `backend/prisma/schema.prisma`
-**What it does:** Defines the DATABASE TABLES.
-Every `model` = one table in PostgreSQL.
-
-```prisma
-model User {
-  id        Int      @id @default(autoincrement())  // primary key, auto-increments
-  name      String
-  email     String   @unique                         // no two users same email
-  password  String?                                  // ? = nullable (Google users have no password)
-  createdAt DateTime @default(now())                 // auto-set when record created
-  
-  memberships GroupMember[]   // a user can be in many groups (one-to-many)
-  messages    Message[]       // a user can send many messages
-  
-  @@index([email])   // index on email = faster lookup when we search by email
-}
-
-model Group {
-  id      Int    @id @default(autoincrement())
-  name    String
-  ownerId Int               // which user created this group (foreign key)
-  
-  members  GroupMember[]
-  messages Message[]
-}
-
-model GroupMember {
-  userId  Int
-  groupId Int
-  role    String  @default("member")  // "admin" or "member"
-  
-  user  User  @relation(...)    // links back to User table
-  group Group @relation(...)    // links back to Group table
-  
-  @@unique([userId, groupId])   // a user can only join a group ONCE
-}
-
-model Message {
-  id      Int         @id @default(autoincrement())
-  content String
-  type    MessageType @default(USER)   // USER or SYSTEM (AI summary)
-  
-  userId  Int?    // ? = nullable — SYSTEM messages have no user
-  groupId Int
-  
-  @@index([groupId, createdAt])  // speeds up "get last 50 messages in group X"
-}
-```
-
-**WHY RELATIONSHIPS?**
-Without foreign keys, you'd store groupId in messages manually and nothing would stop you
-from putting an invalid groupId. Foreign keys enforce that the group MUST exist.
-
-**HOW TO CHANGE:**
-- Add a column → add it to the model → run `npx prisma migrate dev --name add_column_name`
-- Prisma auto-generates the SQL for you.
-- After migration, `npx prisma generate` regenerates the TypeScript client.
-
-**HOW TO RUN MIGRATION:**
-```bash
-cd backend
-npx prisma migrate dev --name your_change_name
-```
-
----
-
-#### `backend/src/database/database.service.ts`
-```typescript
-@Injectable()
-export class DatabaseService extends PrismaClient implements OnModuleInit {
-  async onModuleInit() {
-    await this.$connect(); // opens the DB connection when app starts
-  }
-}
-```
-**What it does:** Wraps PrismaClient so it works with NestJS's dependency injection.
-**HOW TO USE:** Inject it anywhere: `constructor(private db: DatabaseService)`
-Then use: `this.db.user.findMany()`, `this.db.message.create()`, etc.
-
----
-
-#### `backend/src/auth/auth.service.ts`
-**What it does:** Register and Login logic.
-
-**REGISTER flow:**
-```
-1. Check email not already used → throw ConflictException if it is
-2. Hash the password: bcrypt.hash(password, 10)
-   - "10" = salt rounds. More rounds = slower but more secure.
-   - We NEVER store plain text passwords.
-3. Save user to DB
-4. Generate JWT token and return it
-```
-
-**LOGIN flow:**
-```
-1. Find user by email
-2. bcrypt.compare(plainPassword, hashedPassword) → true/false
-3. If match → generate JWT token
-```
+HOW TO CHANGE THE DATABASE:
+1. Edit `backend/prisma/schema.prisma`
+2. Run: `cd backend && npx prisma migrate dev --name what_you_changed`
+3. Prisma generates the SQL + updates TypeScript types automatically
 
 **What is a JWT?**
-JWT = JSON Web Token. A signed string that proves "this is user #5".
-It has 3 parts: `header.payload.signature`
-- payload = `{ sub: 5, email: "a@b.com", iat: 1234, exp: 5678 }`
-- signature = proves the server created it (can't be faked without JWT_SECRET)
-- The client stores it and sends it with every request in the `Authorization: Bearer <token>` header
-
-**HOW TO CHANGE:**
-- Change token expiry: update `JWT_EXPIRES_IN` in `.env` (e.g., "30d" = 30 days)
-- Change hash strength: change `10` in `bcrypt.hash(password, 10)` (12 is more secure)
-
----
-
-#### `backend/src/auth/guards/jwt-auth.guard.ts`
-**What it does:** Protects routes. Before any protected controller runs,
-this guard reads the Bearer token, verifies it, and puts the user in `request.user`.
-**WHERE IT'S USED:** Every controller except auth has `@UseGuards(JwtAuthGuard)`.
-**HOW IT WORKS:**
+JWT = JSON Web Token. A signed string = "I am user #3".
 ```
-Request comes in → Guard reads Authorization header →
-JWT verified by passport-jwt strategy →
-DatabaseService.findUnique({ where: { id: payload.sub } }) →
-If found: request.user = that user → controller runs
-If not: 401 Unauthorized is returned
+eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOjMsImVtYWlsIjoiYUBiLmNvbSJ9.SIGNATURE
+     HEADER              PAYLOAD (user id, email)               SIGNATURE
 ```
+- PAYLOAD is base64-encoded (anyone can decode it, but can't fake it)
+- SIGNATURE proves the server created it (needs JWT_SECRET to forge)
+- We store it in localStorage → attach to every request as `Authorization: Bearer ...`
 
----
-
-#### `backend/src/common/decorators/current-user.decorator.ts`
+**What is bcrypt?**
+Password hashing. We NEVER store plain passwords.
 ```typescript
-export const CurrentUser = createParamDecorator(
-  (data, ctx) => ctx.switchToHttp().getRequest().user
-)
+bcrypt.hash("password123", 10)  // → "$2b$10$xyz..." (stored in DB)
+bcrypt.compare("password123", "$2b$10$xyz...") // → true/false
 ```
-**What it does:** A shortcut to get the logged-in user in any controller method.
-Instead of writing `req.user` manually, you write `@CurrentUser() user: any`.
-**WHERE IT'S USED:** `groups.controller.ts`, `messages.controller.ts`
+"10" = cost factor. Higher = slower = harder to brute-force.
+
+**What are Transactions?**
+```typescript
+this.db.$transaction(async (tx) => {
+  const group = await tx.group.create(...)      // Step 1
+  await tx.groupMember.create(...)              // Step 2
+})
+// If step 2 fails → step 1 is ROLLED BACK automatically
+// "All or nothing" — no partial data
+```
+
+**What are Database Indexes?**
+```prisma
+@@index([groupId, createdAt])
+```
+Without index: scan ALL messages to find group 5's → O(n) = slow
+With index: jump directly to group 5 → O(log n) = fast
+We added indexes on: groupId, email, ownerId, [groupId, createdAt]
+
+**What is Pagination?**
+```typescript
+const skip = (page - 1) * limit   // page 1 → skip 0 | page 2 → skip 50
+findMany({ skip, take: limit })
+// Response: { data: Message[], meta: { total, page, totalPages } }
+```
+Why: Don't load 10,000 messages at once. Load 50 at a time.
+
+**What is CORS?**
+```typescript
+app.enableCors()  // in main.ts
+```
+Browsers block requests from different origins by default.
+Frontend: localhost:3001 | Backend: localhost:3000 → different ports = blocked.
+enableCors() says "allow all origins" (OK for dev, restrict in production).
+
+**What is ValidationPipe?**
+```typescript
+app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }))
+```
+- `whitelist: true` → strips unknown fields (security: user can't inject extra data)
+- `transform: true` → converts types (URL param "3" → number 3)
+- DTOs with class-validator decorators define the rules: `@IsEmail()`, `@MinLength(6)`
 
 ---
 
-#### `backend/src/groups/groups.service.ts`
-**Key concept: Transactions**
-```typescript
-return this.db.$transaction(async (tx) => {
-  const group = await tx.group.create(...);   // step 1
-  await tx.groupMember.create(...);           // step 2
-  return group;
-});
-```
-**WHY:** If step 2 fails, step 1 is automatically rolled back.
-You never have a group with no members.
-A transaction = "all or nothing".
+## PHASE 2 — POLLING — DEEP DIVE
 
-**Indexes used:**
-- `@@index([groupId])` on GroupMember → fast lookup "who is in group 5?"
-- `@@index([ownerId])` on Group → fast lookup "which groups does user 3 own?"
+### WHERE IS THE POLLING CODE?
+**File:** `frontend/src/app/groups/[id]/page.tsx`
+**Lines:** the `setInterval` block inside `useEffect`
+
+```typescript
+// ← THIS IS ALL OF PHASE 2. NOTHING ELSE CHANGED.
+intervalRef.current = setInterval(() => {
+  fetchMessages();   // same API call as Phase 1
+}, 10000);           // every 10,000ms = 10 seconds
+
+return () => {
+  clearInterval(intervalRef.current);  // cleanup on page leave
+};
+```
+
+**That's it. Zero backend changes.** The backend just receives more GET requests.
+
+### Why useRef instead of useState for the interval?
+- `useState` → when value changes, component RE-RENDERS (screen updates)
+- `useRef` → when value changes, NO re-render
+- The interval ID doesn't need to show on screen → useRef is correct
+- If we used useState, every timer tick would cause an unnecessary re-render
+
+### Why do we return a cleanup function?
+```typescript
+useEffect(() => {
+  intervalRef.current = setInterval(...)
+  return () => clearInterval(intervalRef.current) // ← CLEANUP
+}, [])
+```
+Without cleanup: user navigates to another page → interval keeps running in background.
+Result: memory leak + API calls to a page the user isn't even on.
+The return function runs when the component "unmounts" (user leaves the page).
+
+### Visual Proof of Polling:
+The chat header shows "Next fetch in 9s, 8s, 7s..." counting down.
+When it hits 0: new GET request fires, messages refresh, countdown resets to 10.
+Open DevTools → Network tab → watch GET requests fire every 10 seconds.
+
+### Polling Pros vs Cons:
+| Pro                        | Con                                          |
+|----------------------------|----------------------------------------------|
+| Simple (no new tech)       | Wasteful (requests fire even with no changes)|
+| Works on any browser       | Delay: up to 10s to see new messages         |
+| Easy to debug              | Scales badly: N users × 6 req/min            |
+| No persistent connection   | Server CPU used on pointless empty responses |
 
 ---
 
-#### `backend/src/messages/messages.service.ts`
-**Key concept: Pagination**
-```typescript
-const skip = (page - 1) * limit;   // page 1 → skip 0, page 2 → skip 50
-this.db.message.findMany({ skip, take: limit })
-```
-**WHY:** Don't load 10,000 messages at once. Load 50 at a time.
-`skip` = how many to jump over. `take` = how many to return.
-Page 1: skip=0, take=50 → messages 1-50
-Page 2: skip=50, take=50 → messages 51-100
+## PHASE 3 — WEBSOCKET — PLAN
 
-**HOW TO CHANGE:**
-- Change default page size: change `limit ?? 50` to a different number
-- Add cursor-based pagination instead (faster for large datasets): use `cursor` instead of `skip`
+**Branch:** `feature/chat-websocket` (built from `feature/chat-polling`)
+
+### The Problem with Polling:
+100 users in a chat → 600 requests/minute → server works constantly even when nobody is talking.
+
+### The WebSocket Solution:
+One persistent connection per user.
+Server only sends data WHEN something actually happens.
+
+### How Socket.IO works:
+```
+Phase 2 (Polling):
+  Client → "any messages?" → Server: "no" → Connection closes
+  Client → "any messages?" → Server: "no" → Connection closes
+  Client → "any messages?" → Server: "YES here it is" → Connection closes
+
+Phase 3 (WebSocket):
+  Client ←————————————————————→ Server   (permanent pipe stays open)
+  User B sends message
+  Server instantly → Client A: "new-message: { content: 'hello' }"
+  No asking. Server PUSHES.
+```
+
+### Named Events (Socket.IO):
+```
+Client emits:              Server handles:
+join-room { groupId }  →   puts socket in room "group:5"
+send-message { ... }   →   saves to DB, broadcasts to room
+
+Server emits:              Client listens:
+joined { groupId }     ←   confirms room join
+new-message { ... }    ←   new message arrived (from anyone)
+error { message }      ←   something went wrong
+```
+
+### What Changes:
+```
+BACKEND — NEW file: src/chat/chat.gateway.ts
+  - @WebSocketGateway class
+  - handleConnection() → verify JWT from handshake
+  - @SubscribeMessage('join-room') → put socket in room
+  - @SubscribeMessage('send-message') → save + broadcast
+
+FRONTEND — CHANGED: src/app/groups/[id]/page.tsx
+  - REMOVE setInterval (polling gone)
+  - CONNECT: getSocket(token) → socket = io('http://localhost:3000')
+  - JOIN ROOM: socket.emit('join-room', { groupId })
+  - LISTEN: socket.on('new-message', msg => setMessages(prev => [...prev, msg]))
+  - SEND: socket.emit('send-message', { groupId, content }) instead of axios
+
+NEW file: src/lib/socket.ts
+  - singleton Socket.IO connection
+  - getSocket(token) / disconnectSocket()
+```
+
+### What to Demo:
+- Open two browser windows
+- User A sends message → User B sees it INSTANTLY (no 10s wait)
+- Open DevTools → Network → WS tab → watch the persistent connection
+- Compare: Phase 2 had GET requests every 10s. Phase 3 has ONE connection, zero polling.
 
 ---
 
-### FILE-BY-FILE BREAKDOWN — FRONTEND
+## PHASE 4 — AI DAILY SUMMARY — PLAN
 
-#### `frontend/src/lib/auth.ts`
-**What it does:** Saves/reads/removes the JWT token from localStorage.
-```typescript
-localStorage.setItem('token', token)   // save after login
-localStorage.getItem('token')          // read to check if logged in
-localStorage.removeItem('token')       // remove on logout
+**Branch:** `feature/chat-summary` (built from `feature/chat-websocket`)
+
+### The Goal:
+Every 24 hours, automatically:
+1. Find all groups that had messages today
+2. For each active group: read all messages from last 24h
+3. Send them to Gemini AI → get a bullet-point summary
+4. Post the summary as a SYSTEM message in the group (visible to all users)
+
+### Example Summary Posted to the Chat:
 ```
-**WHERE IT'S USED:** Called in auth/page.tsx after login/register.
-Axios interceptor in api.ts reads it to add to every request.
+🤖 AI Daily Summary (July 23)
+• Team discussed authentication module implementation
+• Prisma migration issue was identified and resolved
+• Frontend polling was replaced with WebSocket connection
+• Next session: Phase 4 BullMQ integration
+```
 
----
+### Tools Used:
+- **BullMQ** = job queue library (like a to-do list for servers)
+- **Redis** = in-memory storage that BullMQ uses to store the queue
+- **Gemini AI** = Google's AI that reads messages and writes the summary
 
-#### `frontend/src/lib/api.ts`
-**What it does:** All HTTP calls in one place.
+### Why BullMQ instead of just a cron job?
 ```typescript
-const api = axios.create({ baseURL: 'http://localhost:3000' })
+// BAD: do it inline in an API request
+app.post('/trigger-summary', async () => {
+  const summary = await callGeminiAI(messages) // takes 5 seconds!
+  // API is blocked for 5 seconds → users experience slowness
+})
 
-// This interceptor runs BEFORE every request
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-    // This is how the backend knows who you are
-  }
-  return config
+// GOOD: put it in a queue, worker handles it separately
+app.post('/trigger-summary', async () => {
+  await queue.add('generate-summary', { groupId: 5 }) // instant
+  return { message: 'job queued' }
+  // Worker picks up the job in the background → AI call happens separately
 })
 ```
-**WHY ONE FILE?** If the backend URL changes, you change it in ONE place, not everywhere.
-**HOW TO CHANGE:**
-- Backend moves to port 4000? Change `baseURL: 'http://localhost:4000'`
-- Add a new API call: add a new export function at the bottom
+**Rule:** Anything slow (AI calls, emails, file processing) → put in a queue.
 
----
+### How BullMQ Works:
+```
+Queue (stored in Redis)
+│
+├── Job: summarize group 5    ← added by scheduler
+├── Job: summarize group 12   ← added by scheduler
+└── Job: summarize group 8    ← added by scheduler
 
-#### `frontend/src/app/auth/page.tsx`
-**What it does:** Login/Register form.
-**Key pattern — controlled input:**
+Worker (separate process)
+│
+├── picks up "group 5" → fetches messages → calls Gemini → posts summary
+├── picks up "group 12" → fetches messages → calls Gemini → posts summary
+└── picks up "group 8" → ...
+```
+
+### What Changes:
+```
+BACKEND — NEW files:
+  src/summary/summary.module.ts    ← registers BullMQ queue + worker
+  src/summary/summary.processor.ts ← Worker: does the actual AI work
+  src/summary/summary.service.ts   ← creates jobs, posts summary to chat
+
+BACKEND — UPDATED: app.module.ts
+  import BullModule (connected to Redis)
+  import SummaryModule
+
+NEW env var needed:
+  GEMINI_API_KEY=your-api-key-from-google
+```
+
+### The BullMQ Repeatable Job:
 ```typescript
-const [form, setForm] = useState({ name: '', email: '', password: '' })
-
-<input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
-```
-`...form` = spread operator = copies all existing fields, then overwrites just `email`.
-React "controls" the input — the state IS the source of truth.
-
-**Flow on submit:**
-```
-handleSubmit() →
-  isLogin ? login(email, password) : register(name, email, password) →
-  save token to localStorage →
-  navigate to /groups
-```
-**BUG WE FIXED:** Password input had `value={form.email}` → changed to `value={form.password}`
-
----
-
-#### `frontend/src/app/groups/page.tsx`
-**What it does:** Shows all groups, lets you create a group or open one.
-**Key patterns:**
-```typescript
-useEffect(() => {
-  if (!isLoggedIn()) { router.push('/auth'); return }  // auth guard
-  fetchGroups()
-}, []) // [] = run once when page loads
-```
-**HOW TO CHANGE:**
-- Show only YOUR groups (not all): change `getGroups()` to call a different endpoint
-- Add search: add an input + filter the `groups` array before `.map()`
-
----
-
-## PHASE 2 — POLLING
-
-### What is Polling?
-The frontend automatically re-calls the same API every N seconds.
-No backend changes needed — the backend just handles more requests.
-
-**WHERE IT LIVES:** `frontend/src/app/groups/[id]/page.tsx`
-
-```typescript
-// useRef stores the interval ID without causing re-render
-const intervalRef = useRef<NodeJS.Timeout | null>(null)
-
-useEffect(() => {
-  fetchMessages() // load immediately
-
-  // START: call fetchMessages() every 10 seconds
-  intervalRef.current = setInterval(() => {
-    fetchMessages()
-  }, 10000) // 10000 ms = 10 seconds
-
-  // CLEANUP: when user leaves the page, stop the timer
-  // Without this, it keeps running forever → memory leak
-  return () => {
-    if (intervalRef.current) clearInterval(intervalRef.current)
-  }
-}, [groupId]) // re-run if user navigates to a different group
+// Runs automatically every 24 hours
+await queue.add('chat-summary-scheduler', {}, {
+  repeat: { pattern: '0 0 * * *' } // cron: midnight every day
+})
 ```
 
-**WHAT IS useRef?**
-`useState` → changing value re-renders the component (UI updates)
-`useRef` → changing value does NOT re-render (no UI update needed)
-We use `useRef` for the interval ID because we don't need to show it on screen.
-
-**PROOF IT'S WORKING:**
-The header shows "Last updated: 1:08:33 PM (polling every 10s)"
-Watch the time — it updates every 10 seconds automatically.
-
-### Polling: Advantages vs Disadvantages
-| Advantage | Disadvantage |
-|-----------|--------------|
-| Simple — no new tech needed | Wasteful — requests happen even when nothing changed |
-| Works everywhere | Server gets more load with more users |
-| Easy to debug (just HTTP) | 10s delay — not truly "real-time" |
-| No persistent connection needed | 100 users × 6 requests/min = 600 req/min just for updates |
-
-**WHY POLLING IS THE "WRONG" SOLUTION BUT A VALID PHASE:**
-It demonstrates WHY WebSockets were invented. The problem gets worse as users scale.
-With 1000 users each polling every 10s → 6000 API calls per minute just to check for new messages.
-Most of those calls return nothing new.
-
----
-
-## GIT BRANCH STRUCTURE
-
-```
-main
-├── feature/rest-chat        ← Phase 1: REST only
-├── feature/chat-polling     ← Phase 2: + polling (you are HERE)
-├── feature/chat-websocket   ← Phase 3: + WebSocket
-└── feature/chat-summary     ← Phase 4: + AI background jobs
-```
-
-**HOW TO SWITCH PHASES:**
-```bash
-git checkout feature/rest-chat      # see Phase 1
-git checkout feature/chat-polling   # see Phase 2
-git checkout feature/chat-websocket # see Phase 3
-git checkout feature/chat-summary   # see Phase 4
-```
-
-**HOW TO SEE WHAT CHANGED BETWEEN PHASES:**
-```bash
-git diff feature/rest-chat feature/chat-polling
-# Shows exactly what lines were added for polling
-```
+### What to Demo:
+- Show BullMQ dashboard (Bull Board) with jobs queued
+- Trigger a summary manually (don't wait 24h for demo)
+- Show AI summary appearing in the chat as a SYSTEM message
+- Explain: "the API never slowed down — this ran in the background"
 
 ---
 
 ## DATABASE — HOW TO MANAGE
 
-**View current schema:**
-Open `backend/prisma/schema.prisma`
-
-**Add a new column:**
-1. Edit schema.prisma (add the field)
-2. `cd backend && npx prisma migrate dev --name add_field_name`
-3. Code updates automatically (Prisma regenerates types)
-
-**View what's in the database:**
+### View tables visually:
 ```bash
 cd backend && npx prisma studio
-# Opens a UI at http://localhost:5555 to browse all tables
+# Opens http://localhost:5555 — browse/edit all data
 ```
 
-**Reset the database (WARNING: deletes all data):**
+### Add a new column:
+1. Edit `backend/prisma/schema.prisma`
+2. `cd backend && npx prisma migrate dev --name describe_the_change`
+3. Prisma auto-generates SQL and updates TypeScript types
+
+### Common Prisma commands:
 ```bash
-npx prisma migrate reset
+npx prisma migrate dev       # apply schema changes to dev DB
+npx prisma migrate status    # check if DB is up to date
+npx prisma studio            # visual DB browser
+npx prisma generate          # regenerate TypeScript client (after manual edits)
+npx prisma migrate reset     # ⚠️ WIPE ALL DATA and re-apply migrations
 ```
 
 ---
 
-## ENVIRONMENT VARIABLES — `backend/.env`
-
-```
-DATABASE_URL    → PostgreSQL connection string
-JWT_SECRET      → Secret key to sign/verify JWT tokens (keep this private!)
-JWT_EXPIRES_IN  → "7d" = token expires after 7 days
-REDIS_HOST      → Where Redis is running (Phase 4)
-GEMINI_API_KEY  → Google AI key (Phase 4)
-```
-
-**HOW TO CHANGE:**
-- Change the secret: update `JWT_SECRET` → all existing tokens become invalid (users log out)
-- Change expiry: update `JWT_EXPIRES_IN` → "1d", "30d", "1h"
-
----
-
-## HOW A REQUEST TRAVELS (FULL TRACE)
-
-Example: User sends "hello" message
-
-```
-1. Frontend (groups/[id]/page.tsx)
-   handleSend() is called
-   sendMessage(groupId, "hello") is called from api.ts
-
-2. api.ts (frontend/src/lib/api.ts)
-   axios.post('http://localhost:3000/groups/5/messages', { content: "hello" })
-   Headers: { Authorization: "Bearer eyJ..." }
-
-3. Backend receives HTTP request at port 3000
-
-4. JwtAuthGuard (backend/src/auth/guards/jwt-auth.guard.ts)
-   Reads the Bearer token
-   Calls JwtStrategy.validate() → finds user in DB
-   Sets request.user = { id: 3, name: "Arab", email: "..." }
-
-5. MessagesController (backend/src/messages/messages.controller.ts)
-   @Post() create() is called
-   @CurrentUser() gets { id: 3, ... } from request.user
-   Calls messagesService.create(3, 5, { content: "hello" })
-
-6. MessagesService (backend/src/messages/messages.service.ts)
-   Checks GroupMember table: is user 3 in group 5? Yes.
-   db.message.create({ content: "hello", userId: 3, groupId: 5, type: "USER" })
-   Returns the saved message with user data included
-
-7. Response goes back to frontend
-   Status 201 Created
-   Body: { id: 42, content: "hello", user: { name: "Arab" }, createdAt: "..." }
-
-8. Frontend
-   setContent('')   ← clear the input box
-   fetchMessages()  ← re-fetch to show the new message
-```
-
----
-
-## CONCEPTS YOUR PRESENTATION WILL ASK ABOUT
-
-### "What is an ORM?"
-ORM = Object-Relational Mapper. Instead of writing raw SQL:
-```sql
-SELECT * FROM messages WHERE group_id = 5 ORDER BY created_at ASC LIMIT 50;
-```
-You write TypeScript:
-```typescript
-db.message.findMany({ where: { groupId: 5 }, orderBy: { createdAt: 'asc' }, take: 50 })
-```
-Prisma is the ORM. It translates your TypeScript into SQL automatically.
-
-### "What is database indexing?"
-An index is like the index at the back of a book.
-Without index: to find all messages in group 5, scan ALL messages (slow for big tables).
-With `@@index([groupId])`: jump directly to group 5's messages (fast).
-We added: `@@index([groupId, createdAt])` → super fast for "get last N messages in a group".
-
-### "What is middleware? What is a guard?"
-Middleware = code that runs between the request arriving and the controller handling it.
-Guard = a special middleware that returns true/false ("is this request allowed?")
-Our `JwtAuthGuard` is a guard → if no valid token, returns 401. Controller never runs.
-
-### "What is CORS?"
-Browsers block JavaScript from calling a server on a DIFFERENT domain by default.
-Frontend is on `localhost:3001`. Backend is on `localhost:3000`. Different ports = different "origin".
-`app.enableCors()` in main.ts tells the backend: "allow requests from any origin".
-In production you'd whitelist specific domains: `app.enableCors({ origin: 'https://yourdomain.com' })`
-
-### "Why did we use transactions?"
-When creating a group, we need TWO database writes:
-1. Create the group
-2. Add the creator as a member
-
-If step 1 succeeds but step 2 crashes → we have a group with no members. Bad state.
-`this.db.$transaction([...])` → if ANY step fails, ALL steps are rolled back. Consistent state.
-
-### "What is the difference between Phase 1 and Phase 2?"
-Phase 1: User has to manually press refresh to see new messages. Like refreshing email.
-Phase 2: The browser automatically asks the server "anything new?" every 10 seconds.
-No backend changes — only the frontend changed (added `setInterval`).
-The trade-off: more server load (6 requests per minute per user), but user experience is better.
-
----
-
-## RUNNING THE APP
+## ENVIRONMENT VARIABLES — backend/.env
 
 ```bash
-# Backend (port 3000)
-cd backend
-npm run start:dev      # dev mode — auto-restarts when you save files
+DATABASE_URL="postgresql://user:pass@localhost:5432/chat_app"
+# → Prisma uses this to connect to PostgreSQL
+# HOW TO CHANGE: update user/pass/dbname. Run: npx prisma migrate dev
 
-# Frontend (port 3001)
-cd frontend
-npm run dev
+JWT_SECRET="your-super-secret-key"
+# → Used to sign and verify JWT tokens
+# HOW TO CHANGE: update value → ALL existing tokens become invalid (users logged out)
 
-# Database browser (see all data)
-cd backend
-npx prisma studio      # opens http://localhost:5555
+JWT_EXPIRES_IN="7d"
+# → How long a token lasts. "1d"=1 day, "7d"=7 days, "1h"=1 hour
+
+REDIS_HOST="localhost"
+REDIS_PORT="6379"
+# → Where Redis is running (used by BullMQ in Phase 4)
+
+GEMINI_API_KEY="your-key-from-google"
+# → Google AI key for generating summaries (Phase 4)
+# GET IT: console.cloud.google.com or aistudio.google.com
 ```
 
-**To stop:** Ctrl+C in each terminal.
+---
+
+## ANSWERS TO LIKELY PRESENTATION QUESTIONS
+
+**Q: What is an ORM? Why use Prisma?**
+ORM = Object-Relational Mapper. Lets you write TypeScript instead of raw SQL.
+Prisma gives you type-safe database queries. If you mistype a field name, TypeScript catches it at compile time, not at runtime.
+
+**Q: What is database indexing? Why did you add it?**
+Without index: database scans every row to find group 5's messages → slow with big data.
+With index `@@index([groupId])`: database has a sorted lookup structure → find instantly.
+We also added `@@index([groupId, createdAt])` for "get last N messages in a group" — the most common query in a chat app.
+
+**Q: Why use transactions?**
+Creating a group needs 2 DB writes: create the group + add creator as member.
+Without transaction: if step 2 crashes, you have a group with no admin. Bad state.
+With `$transaction()`: if any step fails, all steps roll back. Database stays consistent.
+
+**Q: What is the difference between Phase 1 and Phase 2?**
+Phase 1: User must manually refresh to see new messages.
+Phase 2: Frontend calls `setInterval(fetchMessages, 10000)` — automatically re-fetches every 10 seconds. Zero backend changes.
+Trade-off: better UX but more server load.
+
+**Q: Why is polling bad at scale?**
+1000 users × 6 requests/min = 6000 requests/minute just to check for new messages.
+Most return empty. Server is busy doing pointless work.
+WebSockets (Phase 3) eliminate this: server only sends data when something actually changes.
+
+**Q: What is a WebSocket?**
+HTTP: one request → one response → connection closes. Client must ask for everything.
+WebSocket: persistent two-way connection. Server can send data WITHOUT client asking.
+Perfect for chat: when User A sends a message, server instantly pushes it to User B.
+
+**Q: What is BullMQ? Why not just use setTimeout?**
+`setTimeout` is in-memory — if server crashes, the job is lost.
+BullMQ stores jobs in Redis — jobs survive server restarts.
+BullMQ also handles: retries on failure, multiple workers, job prioritization, monitoring.
+
+**Q: Why use background jobs for AI summaries?**
+Gemini AI call takes 2-5 seconds. If done inside an HTTP request, the API is blocked.
+Background job: HTTP request returns instantly → worker handles the slow work separately.
+Users never experience slowness from AI operations.
+
+**Q: How does JWT authentication work end-to-end?**
+1. User logs in → server verifies password → creates JWT with user id inside → sends to client
+2. Client stores JWT in localStorage
+3. Every future request: client sends `Authorization: Bearer <token>` header
+4. Server's JwtAuthGuard reads header → verifies signature → extracts user id
+5. Controller receives `@CurrentUser()` = the actual user from DB
+6. If token is invalid/expired: 401 Unauthorized is returned, controller never runs
