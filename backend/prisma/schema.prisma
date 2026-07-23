@@ -1,0 +1,81 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String?
+  googleId  String?  @unique
+  avatar    String?
+  provider  String   @default("local")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships GroupMember[]
+  messages    Message[]
+
+  @@map("users")
+  @@index([email])
+}
+
+model Group {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  ownerId     Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members  GroupMember[]
+  messages Message[]
+
+  @@map("groups")
+  @@index([ownerId])
+}
+
+model GroupMember {
+  id       Int      @id @default(autoincrement())
+  role     String   @default("member")
+  joinedAt DateTime @default(now())
+
+  userId  Int
+  groupId Int
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+  @@map("group_members")
+  @@index([groupId])
+  @@index([userId])
+}
+
+model Message {
+  id        Int         @id @default(autoincrement())
+  content   String
+  type      MessageType @default(USER)
+  createdAt DateTime    @default(now())
+
+  userId  Int?
+  groupId Int
+
+  user  User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  group Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@map("messages")
+  @@index([groupId])
+  @@index([groupId, createdAt])
+  @@index([createdAt])
+}
+
+enum MessageType {
+  USER
+  SYSTEM
+}
