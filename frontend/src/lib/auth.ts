@@ -1,35 +1,36 @@
 // auth.ts — manages login state in the browser
 //
-// WHY localStorage?
-//   When you close and reopen the browser, localStorage persists.
-//   So the user stays logged in (token doesn't disappear on refresh).
-//
-// HOW TO UPDATE:
-//   - Want to auto-logout after inactivity? Add a timestamp check in isLoggedIn()
-//   - Want to use cookies instead? Replace localStorage with document.cookie
+// WHY the typeof window check?
+//   Next.js renders components on the SERVER first (SSR), then in the browser.
+//   localStorage only exists in the browser — the server doesn't have it.
+//   Without this guard: "ReferenceError: localStorage is not defined" crash.
+
+const isBrowser = typeof window !== 'undefined';
 
 export const saveToken = (token: string) => {
-  localStorage.setItem('token', token);
+  if (isBrowser) localStorage.setItem('token', token);
 };
 
 export const getToken = () => {
+  if (!isBrowser) return null;
   return localStorage.getItem('token');
 };
 
 export const removeToken = () => {
-  localStorage.removeItem('token');
+  if (isBrowser) localStorage.removeItem('token');
 };
 
 export const isLoggedIn = () => {
+  if (!isBrowser) return false;
   return !!localStorage.getItem('token');
 };
 
-// Save the logged-in user's basic info so we can show "your" messages differently
 export const saveUser = (user: { id: number; name: string; email: string }) => {
-  localStorage.setItem('currentUser', JSON.stringify(user));
+  if (isBrowser) localStorage.setItem('currentUser', JSON.stringify(user));
 };
 
 export const getCurrentUser = (): { id: number; name: string; email: string } | null => {
+  if (!isBrowser) return null;
   const raw = localStorage.getItem('currentUser');
   if (!raw) return null;
   try {
@@ -40,6 +41,7 @@ export const getCurrentUser = (): { id: number; name: string; email: string } | 
 };
 
 export const logout = () => {
+  if (!isBrowser) return;
   localStorage.removeItem('token');
   localStorage.removeItem('currentUser');
 };

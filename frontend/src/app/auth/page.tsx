@@ -11,6 +11,9 @@ export default function AuthPage() {
   const [error, setError] = useState('');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
 
+  const set = (key: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm(f => ({ ...f, [key]: e.target.value }));
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -25,152 +28,240 @@ export default function AuthPage() {
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string | string[] } } };
       const msg = e.response?.data?.message;
-      setError(Array.isArray(msg) ? msg[0] : msg ?? 'Something went wrong');
+      setError(Array.isArray(msg) ? msg[0] : (msg ?? 'Something went wrong'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex" style={{ background: '#f8fafc' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', background: '#f1f5f9' }}>
 
-      {/* Left panel — brand */}
-      <div className="hidden lg:flex flex-col justify-between w-[480px] shrink-0 p-12"
-        style={{ background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 50%, #4338ca 100%)' }}>
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-white/20 rounded-xl flex items-center justify-center">
+      {/* ── LEFT BRAND PANEL ── */}
+      <div style={{
+        width: 460,
+        flexShrink: 0,
+        background: 'linear-gradient(150deg, #4f46e5 0%, #6366f1 40%, #818cf8 100%)',
+        display: 'none',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        padding: '48px',
+      }} className="lg-panel">
+        <style>{`@media (min-width:1024px){.lg-panel{display:flex!important}}`}</style>
+
+        {/* Logo */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{
+            width: 40, height: 40, borderRadius: 12,
+            background: 'rgba(255,255,255,0.2)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
               <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
             </svg>
           </div>
-          <span className="text-white font-semibold text-lg">ChatApp</span>
+          <span style={{ color: 'white', fontWeight: 700, fontSize: 18 }}>ChatApp</span>
         </div>
 
+        {/* Middle content */}
         <div>
-          <p className="text-white/60 text-sm font-medium uppercase tracking-widest mb-6">Real-time group chat</p>
-          <h2 className="text-white text-4xl font-bold leading-tight mb-4">
+          <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 20 }}>
+            Real-time collaboration
+          </p>
+          <h2 style={{ color: 'white', fontSize: 36, fontWeight: 800, lineHeight: 1.2, marginBottom: 16 }}>
             Connect with your<br />team instantly
           </h2>
-          <p className="text-white/70 text-lg leading-relaxed">
-            Send messages, join groups, and collaborate — powered by WebSockets for zero-delay communication.
+          <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 16, lineHeight: 1.7 }}>
+            Group chats powered by WebSockets — messages appear the moment they are sent, no refresh needed.
           </p>
 
-          {/* Feature pills */}
-          <div className="mt-10 flex flex-col gap-3">
+          {/* Features */}
+          <div style={{ marginTop: 36, display: 'flex', flexDirection: 'column', gap: 12 }}>
             {[
-              { icon: '⚡', text: 'Real-time delivery via WebSocket' },
-              { icon: '🔒', text: 'JWT authentication' },
-              { icon: '🤖', text: 'AI-powered daily summaries' },
+              { icon: '⚡', label: 'Instant delivery via WebSocket' },
+              { icon: '🔐', label: 'Secure JWT authentication' },
+              { icon: '🤖', label: 'AI-powered daily summaries' },
+              { icon: '👥', label: 'Multiple group channels' },
             ].map(f => (
-              <div key={f.text} className="flex items-center gap-3 bg-white/10 rounded-xl px-4 py-3">
-                <span className="text-lg">{f.icon}</span>
-                <span className="text-white/80 text-sm">{f.text}</span>
+              <div key={f.label} style={{
+                display: 'flex', alignItems: 'center', gap: 14,
+                background: 'rgba(255,255,255,0.1)',
+                borderRadius: 12, padding: '12px 16px',
+              }}>
+                <span style={{ fontSize: 18 }}>{f.icon}</span>
+                <span style={{ color: 'rgba(255,255,255,0.85)', fontSize: 14 }}>{f.label}</span>
               </div>
             ))}
           </div>
         </div>
 
-        <p className="text-white/40 text-sm">Internship Project · Qodeon Labs</p>
+        <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: 13 }}>
+          Qodeon Labs Internship Project · 2026
+        </p>
       </div>
 
-      {/* Right panel — form */}
-      <div className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-md">
+      {/* ── RIGHT FORM PANEL ── */}
+      <div style={{
+        flex: 1,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '32px 24px',
+      }}>
+        <div style={{ width: '100%', maxWidth: 420 }}>
 
-          {/* Mobile logo */}
-          <div className="flex items-center gap-2 mb-10 lg:hidden">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: '#6366f1' }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="white">
+          {/* Mobile-only logo */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 36 }} className="mobile-logo">
+            <style>{`@media (min-width:1024px){.mobile-logo{display:none!important}}`}</style>
+            <div style={{
+              width: 36, height: 36, borderRadius: 10,
+              background: '#6366f1',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="white">
                 <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
               </svg>
             </div>
-            <span className="font-semibold text-gray-900">ChatApp</span>
+            <span style={{ fontWeight: 700, fontSize: 18, color: '#0f172a' }}>ChatApp</span>
           </div>
 
-          <h1 className="text-2xl font-bold text-gray-900 mb-1">
-            {isLogin ? 'Welcome back' : 'Create your account'}
-          </h1>
-          <p className="text-gray-500 text-sm mb-8">
-            {isLogin ? 'Sign in to continue to ChatApp' : 'Join ChatApp in seconds'}
-          </p>
+          {/* Card */}
+          <div style={{
+            background: 'white',
+            borderRadius: 20,
+            padding: 36,
+            boxShadow: '0 1px 3px rgba(0,0,0,0.06), 0 4px 16px rgba(0,0,0,0.06)',
+          }}>
+            <h1 style={{ fontSize: 24, fontWeight: 800, color: '#0f172a', marginBottom: 6 }}>
+              {isLogin ? 'Welcome back 👋' : 'Create account'}
+            </h1>
+            <p style={{ color: '#64748b', fontSize: 14, marginBottom: 28 }}>
+              {isLogin ? 'Sign in to continue to ChatApp' : 'Join ChatApp in seconds'}
+            </p>
 
-          {error && (
-            <div className="flex items-start gap-3 bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl mb-6 text-sm">
-              <svg className="shrink-0 mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
-              </svg>
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {!isLogin && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Full name</label>
-                <input
-                  type="text"
-                  placeholder="Arab"
-                  value={form.name}
-                  onChange={e => setForm({ ...form, name: e.target.value })}
-                  className="w-full border border-gray-200 bg-white text-gray-900 px-4 py-3 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:border-transparent transition"
-                  style={{ '--tw-ring-color': '#6366f1' } as React.CSSProperties}
-                  required
-                />
+            {error && (
+              <div style={{
+                display: 'flex', alignItems: 'flex-start', gap: 10,
+                background: '#fff1f2', border: '1px solid #fecdd3',
+                borderRadius: 12, padding: '12px 14px',
+                color: '#be123c', fontSize: 13,
+                marginBottom: 20,
+              }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style={{ flexShrink: 0, marginTop: 1 }}>
+                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
+                </svg>
+                {error}
               </div>
             )}
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Email address</label>
-              <input
-                type="email"
-                placeholder="you@example.com"
-                value={form.email}
-                onChange={e => setForm({ ...form, email: e.target.value })}
-                className="w-full border border-gray-200 bg-white text-gray-900 px-4 py-3 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:border-transparent transition"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
-              <input
-                type="password"
-                placeholder="Minimum 8 characters"
-                value={form.password}
-                onChange={e => setForm({ ...form, password: e.target.value })}
-                className="w-full border border-gray-200 bg-white text-gray-900 px-4 py-3 rounded-xl text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:border-transparent transition"
-                required
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full text-white py-3 rounded-xl text-sm font-semibold transition disabled:opacity-60 disabled:cursor-not-allowed mt-2 flex items-center justify-center gap-2"
-              style={{ background: loading ? '#a5b4fc' : '#6366f1' }}
-            >
-              {loading && (
-                <svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-                </svg>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {!isLogin && (
+                <Field label="Full name">
+                  <input
+                    type="text"
+                    placeholder="Your name"
+                    value={form.name}
+                    onChange={set('name')}
+                    required
+                    style={inputStyle}
+                    onFocus={e => { e.target.style.borderColor = '#6366f1'; e.target.style.boxShadow = '0 0 0 3px rgba(99,102,241,0.12)'; }}
+                    onBlur={e => { e.target.style.borderColor = '#e2e8f0'; e.target.style.boxShadow = 'none'; }}
+                  />
+                </Field>
               )}
-              {loading ? 'Please wait...' : isLogin ? 'Sign in' : 'Create account'}
-            </button>
-          </form>
 
-          <p className="text-center text-sm text-gray-500 mt-6">
-            {isLogin ? "Don't have an account? " : 'Already have an account? '}
-            <button
-              onClick={() => { setIsLogin(!isLogin); setError(''); }}
-              className="font-semibold transition"
-              style={{ color: '#6366f1' }}
-            >
-              {isLogin ? 'Register' : 'Sign in'}
-            </button>
-          </p>
+              <Field label="Email address">
+                <input
+                  type="email"
+                  placeholder="you@example.com"
+                  value={form.email}
+                  onChange={set('email')}
+                  required
+                  style={inputStyle}
+                  onFocus={e => { e.target.style.borderColor = '#6366f1'; e.target.style.boxShadow = '0 0 0 3px rgba(99,102,241,0.12)'; }}
+                  onBlur={e => { e.target.style.borderColor = '#e2e8f0'; e.target.style.boxShadow = 'none'; }}
+                />
+              </Field>
+
+              <Field label="Password">
+                <input
+                  type="password"
+                  placeholder={isLogin ? 'Enter your password' : 'Minimum 8 characters'}
+                  value={form.password}
+                  onChange={set('password')}
+                  required
+                  style={inputStyle}
+                  onFocus={e => { e.target.style.borderColor = '#6366f1'; e.target.style.boxShadow = '0 0 0 3px rgba(99,102,241,0.12)'; }}
+                  onBlur={e => { e.target.style.borderColor = '#e2e8f0'; e.target.style.boxShadow = 'none'; }}
+                />
+              </Field>
+
+              <button
+                type="submit"
+                disabled={loading}
+                style={{
+                  width: '100%',
+                  padding: '13px',
+                  background: loading ? '#a5b4fc' : '#6366f1',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: 12,
+                  fontSize: 15,
+                  fontWeight: 700,
+                  cursor: loading ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  marginTop: 4,
+                }}
+              >
+                {loading && (
+                  <svg style={{ animation: 'spin 1s linear infinite' }} width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
+                    <circle opacity="0.25" cx="12" cy="12" r="10" stroke="white" strokeWidth="4"/>
+                    <path opacity="0.75" fill="white" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+                  </svg>
+                )}
+                {loading ? 'Please wait...' : isLogin ? 'Sign in' : 'Create account'}
+              </button>
+            </form>
+
+            <p style={{ textAlign: 'center', fontSize: 14, color: '#64748b', marginTop: 24 }}>
+              {isLogin ? "Don't have an account? " : 'Already have an account? '}
+              <button
+                onClick={() => { setIsLogin(!isLogin); setError(''); }}
+                style={{ color: '#6366f1', fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', fontSize: 14 }}
+              >
+                {isLogin ? 'Register' : 'Sign in'}
+              </button>
+            </p>
+          </div>
         </div>
       </div>
     </div>
   );
 }
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 }}>
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+const inputStyle: React.CSSProperties = {
+  width: '100%',
+  padding: '11px 14px',
+  border: '1.5px solid #e2e8f0',
+  borderRadius: 10,
+  fontSize: 14,
+  color: '#0f172a',
+  background: '#f8fafc',
+  outline: 'none',
+  transition: 'border-color 0.15s, box-shadow 0.15s',
+};
