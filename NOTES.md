@@ -593,3 +593,208 @@ Users never experience slowness from AI operations.
 4. Server's JwtAuthGuard reads header → verifies signature → extracts user id
 5. Controller receives `@CurrentUser()` = the actual user from DB
 6. If token is invalid/expired: 401 Unauthorized is returned, controller never runs
+
+---
+
+## PHASE 4 — DAILY AI CHAT SUMMARY (BullMQ + Redis + Gemini)
+
+### The Big Idea
+
+Every 24 hours, a background robot:
+1. Wakes up (triggered by BullMQ repeatable job)
+2. Finds every group that had messages in the last 24h
+3. Sends those messages to Google Gemini AI
+4. Posts the AI's summary back as a SYSTEM message
+5. Broadcasts it live via WebSocket to all connected users
+
+Users see a purple "AI Daily Summary" card appear in the chat — automatically, with no one pressing a button.
+
+---
+
+### New Concepts — Deep Explanation
+
+#### Redis
+- An in-memory database — data is stored in RAM (not disk) so reads/writes are 10-100x faster than PostgreSQL
+- Used by BullMQ as its storage backend — every job, status, retry count is a Redis key
+- Check what's in Redis: `redis-cli KEYS "bull:*"` → see all BullMQ keys
+
+#### BullMQ — How It Works
+```
+PRODUCER (SummaryScheduler)
+  queue.add('chat-summary-scheduler', {}, { repeat: { every: 86400000 } })
+  ↓
+REDIS stores the job under: bull:chat-summary:waiting
+  ↓
+WORKER (SummaryProcessor) polls Redis, picks up the job
+  ↓
+process(job) runs your code
+  ↓
+Job marked as 'completed' or 'failed' in Redis
+```
+
+The PRODUCER and WORKER are completely separate. Producer just drops the job in Redis and walks away. Worker picks it up when ready. This is why background jobs don't block your API.
+
+#### Repeatable Jobs
+BullMQ stores the schedule IN REDIS — not in your code's memory.
+So if the server restarts, the schedule is still there. It was saved when `queue.add(..., { repeat: { every: 86400000 } })` first ran.
+The scheduler does NOT run on the server restart — BullMQ reads from Redis and continues from where it left off.
+
+#### Vercel AI SDK
+A thin wrapper that:
+1. Formats your prompt into the correct JSON body for each AI provider
+2. Adds authentication headers automatically (uses your GEMINI_API_KEY)
+3. Makes the HTTPS POST to `https://generativelanguage.googleapis.com/...`
+4. Parses the response and returns just the `.text` string
+
+```typescript
+import { generateText } from 'ai';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+
+const google = createGoogleGenerativeAI({ apiKey: 'AIza...' });
+const { text } = await generateText({
+  model: google('gemini-2.0-flash'),
+  prompt: 'Summarize this chat...',
+});
+```
+
+#### SYSTEM Messages
+Messages with `type: 'SYSTEM'` in the DB have `userId: null` (no real user).
+The chat UI already handles this — `type === 'SYSTEM'` renders as the purple AI card.
+The Prisma schema has `userId Int?` (nullable) specifically for this.
+
+---
+
+### File Map — Phase 4
+
+```
+backend/src/summary/
+  summary.module.ts      → NestJS module: registers queue + providers
+  summary.scheduler.ts   → Runs on startup, adds repeatable job to Redis
+  summary.processor.ts   → Worker: picks up jobs, orchestrates the flow
+  summary.service.ts     → Calls Gemini API, returns summary text
+  summary.controller.ts  → POST /summary/trigger-now (for testing/demo)
+
+backend/.env
+  GEMINI_API_KEY = your key from aistudio.google.com
+  REDIS_HOST     = localhost
+  REDIS_PORT     = 6379
+```
+
+---
+
+### The Exact Job Flow (line by line)
+
+**Step 1 — App starts**
+`SummaryScheduler.onModuleInit()` runs automatically (NestJS lifecycle hook).
+It calls `queue.add('chat-summary-scheduler', {}, { repeat: { every: 86400000 } })`.
+BullMQ writes the job schedule to Redis. Done. The scheduler's job is finished.
+
+**Step 2 — 24 hours later**
+BullMQ reads Redis, sees the job is due, creates a new job entry.
+`SummaryProcessor.process(job)` is called automatically.
+
+**Step 3 — Find active groups**
+```typescript
+const since = new Date(Date.now() - 24 * 60 * 60 * 1000); // 24h ago
+const activeGroups = await this.db.message.findMany({
+  where: { type: 'USER', createdAt: { gte: since } },
+  select: { groupId: true },
+  distinct: ['groupId'],   // like SQL DISTINCT — no duplicates
+});
+```
+
+**Step 4 — For each group: fetch, summarize, save, broadcast**
+```typescript
+// Fetch messages
+const messages = await this.db.message.findMany({
+  where: { groupId, type: 'USER', createdAt: { gte: since } },
+  include: { user: { select: { name: true } } },
+});
+
+// Call Gemini
+const summaryText = await this.summaryService.generateSummary(formatted, group.name);
+
+// Save as SYSTEM message
+const savedMessage = await this.db.message.create({
+  data: { content: fullContent, type: 'SYSTEM', groupId, userId: null },
+  include: { user: { select: { id: true, name: true, avatar: true } } },
+});
+
+// Broadcast via WebSocket
+this.chatGateway.broadcastSystemMessage(groupId, savedMessage);
+```
+
+---
+
+### How to Test Without Waiting 24 Hours
+
+```bash
+# 1. Get a JWT token (login via frontend, or register a test user):
+curl -X POST http://localhost:3000/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Test","email":"t@t.com","password":"password123"}'
+
+# 2. Copy the token from the response, then:
+curl -X POST http://localhost:3000/summary/trigger-now \
+  -H "Authorization: Bearer YOUR_TOKEN_HERE"
+
+# 3. Watch the backend terminal — you'll see:
+# [SummaryProcessor] Found N active group(s)
+# [SummaryService]   Calling Gemini for group "..." (X messages)
+# [SummaryProcessor] ✅ Summary posted to group "..."
+
+# 4. Open the chat in the browser — purple AI card appears instantly
+```
+
+---
+
+### Gemini API Key — How to Get a Working Key
+
+The free tier key may show "quota exceeded" (limit: 0). To get one that works:
+1. Go to aistudio.google.com → "Get API Key" → "Create API key"
+2. Standard keys start with `AIza...`
+3. Paste it in `backend/.env` as `GEMINI_API_KEY=AIza...`
+4. Restart the backend: `npm run start:dev`
+
+The code has a **fallback summary** built in — if Gemini fails, it generates a basic summary from the messages directly (no AI needed). This ensures the demo always works.
+
+---
+
+### Presentation Q&A — Phase 4
+
+**Q: What is BullMQ and why do we use it instead of setTimeout?**
+`setTimeout` lives in Node.js memory. If the server crashes, restarts, or deploys, all scheduled timeouts are lost — jobs just disappear.
+BullMQ stores every job in Redis (a separate database). Jobs survive server crashes, restarts, and deploys. BullMQ also gives you: automatic retries on failure, job status tracking, multiple workers processing in parallel, and a built-in dashboard.
+
+**Q: What is the role of Redis in this system?**
+Redis is BullMQ's storage. Every job in the queue is a key in Redis.
+- `bull:chat-summary:waiting` → jobs waiting to be picked up
+- `bull:chat-summary:active` → jobs currently being processed
+- `bull:chat-summary:completed` → finished jobs (kept briefly for debugging)
+- `bull:chat-summary:failed` → failed jobs (kept for retry or inspection)
+Run `redis-cli KEYS "bull:*"` to see them live.
+
+**Q: How does the AI summary actually get into the chat?**
+1. Worker calls Gemini API → gets text back
+2. Worker saves it to DB as `{ type: 'SYSTEM', userId: null }`
+3. Worker calls `chatGateway.broadcastSystemMessage(groupId, message)`
+4. Gateway calls `this.server.to('group:2').emit('new-message', message)`
+5. Every browser in that room receives the event
+6. Frontend's `socket.on('new-message', ...)` fires → `setQueryData` → React re-renders → purple card appears
+
+**Q: What is a repeatable job and how does it know when to run?**
+When you call `queue.add('job-name', {}, { repeat: { every: 86400000 } })`, BullMQ writes the schedule to Redis.
+Every time the job runs and completes, BullMQ calculates: `lastRun + interval = nextRun`, and schedules the next occurrence.
+The job schedule lives in Redis — not in your Node.js process — so it persists across restarts.
+
+**Q: What happens if Gemini is unavailable?**
+The `try/catch` in `processGroup()` catches any Gemini error.
+It falls back to `buildFallbackSummary()` which builds a basic summary directly from the messages (no AI).
+The job still completes successfully — a summary still gets posted.
+BullMQ marks the job as `completed` (not `failed`), so it's not retried unnecessarily.
+
+**Q: Why is the AI call in a background job and not in the HTTP request?**
+Gemini takes 2-5 seconds. If a user hits an endpoint that waits for Gemini, they wait 5 seconds for a response — terrible UX.
+In a background job: the HTTP endpoint returns instantly (`"job queued"`), and the actual work happens asynchronously in the worker.
+The result appears in the chat UI via WebSocket push — no polling needed.
+

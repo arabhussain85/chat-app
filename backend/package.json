@@ -20,6 +20,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.24",
     "@google/generative-ai": "^0.24.1",
     "@nestjs/bullmq": "^11.0.4",
     "@nestjs/common": "^11.0.1",
@@ -33,6 +34,7 @@
     "@nestjs/websockets": "^11.1.28",
     "@prisma/client": "^5.22.0",
     "@supabase/supabase-js": "^2.110.7",
+    "ai": "^7.0.37",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.80.9",
     "class-transformer": "^0.5.1",
