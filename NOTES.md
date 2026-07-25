@@ -798,3 +798,184 @@ Gemini takes 2-5 seconds. If a user hits an endpoint that waits for Gemini, they
 In a background job: the HTTP endpoint returns instantly (`"job queued"`), and the actual work happens asynchronously in the worker.
 The result appears in the chat UI via WebSocket push — no polling needed.
 
+
+---
+
+## PHASE 5 — DISTRIBUTED WORKERS AND BULLMQ FLOWS
+
+### The Big Idea
+
+Phase 4 was one worker doing everything. Phase 5 splits every step into its own queue and worker. A BullMQ FlowProducer creates a tree of jobs where each level waits for the level below it to finish first.
+
+---
+
+### New Concept: BullMQ FlowProducer
+
+Normal BullMQ (Phase 4):
+```
+queue.add('job', data)
+Worker picks it up → runs process() → done
+```
+
+BullMQ Flows (Phase 5):
+```
+flowProducer.add({
+  parent: { name: 'group-summary', queue: 'group-summary-queue' },
+  children: [
+    { name: 'publish-summary', queue: 'publish-queue', children: [
+      { name: 'save-summary', queue: 'save-queue', children: [
+        { name: 'generate-ai-summary', queue: 'ai-queue', children: [
+          { name: 'fetch-messages', queue: 'fetch-queue' }  ← runs FIRST
+        ]}
+      ]}
+    ]}
+  ]
+})
+```
+
+All jobs are added to Redis atomically (in one operation). BullMQ then:
+1. Puts children in "waiting" state → workers process them
+2. Puts parent in "waiting-children" state → blocked until all children done
+3. As each child completes, BullMQ checks: "are all siblings done?"
+4. When ALL children done → parent moves to "waiting" → parent worker picks it up
+
+---
+
+### Job States in BullMQ
+
+```
+waiting          → job is ready to be processed by a worker
+active           → a worker is currently running process()
+waiting-children → parent job waiting for all children to complete
+completed        → process() returned successfully, result stored in Redis
+failed           → process() threw an error, retrying or dead
+```
+
+You can see these in Redis:
+```bash
+redis-cli KEYS "bull:fetch-queue:*"
+redis-cli KEYS "bull:ai-queue:*"
+```
+
+---
+
+### How Data Passes Between Workers
+
+Each worker's `process()` returns a value. That value is stored in Redis.
+The next worker reads it via `job.getChildrenValues()`:
+
+```
+fetch.worker.ts   → returns: FetchedMessage[]
+                             ↓ stored in Redis
+ai.worker.ts      → childValues = await job.getChildrenValues()
+                  → messages = Object.values(childValues)[0]  // the array
+                  → calls Gemini, returns: string
+                             ↓ stored in Redis
+save.worker.ts    → childValues = await job.getChildrenValues()
+                  → summaryText = Object.values(childValues)[0]  // the string
+                  → saves to DB, returns: message ID (number)
+                             ↓ stored in Redis
+publish.worker.ts → childValues = await job.getChildrenValues()
+                  → messageId = Object.values(childValues)[0]
+                  → fetches from DB, broadcasts via WebSocket
+```
+
+---
+
+### File Map — Phase 5
+
+```
+backend/src/summary-distributed/
+  distributed.module.ts              → registers 5 queues + FlowProducer + 6 workers
+  distributed-scheduler.service.ts  → registers repeatable job on startup
+  distributed.controller.ts         → POST /distributed/trigger-now
+
+  workers/
+    scheduler.worker.ts      → @Processor('scheduler-queue')
+                               finds active groups, calls flowProducer.add()
+
+    group-summary.worker.ts  → @Processor('group-summary-queue')
+                               parent job, runs LAST after all children done
+
+    fetch.worker.ts          → @Processor('fetch-queue')
+                               queries messages from DB, returns array
+
+    ai.worker.ts             → @Processor('ai-queue')
+                               reads fetch result, calls Gemini, returns text
+
+    save.worker.ts           → @Processor('save-queue')
+                               reads AI text, saves SYSTEM message, returns ID
+
+    publish.worker.ts        → @Processor('publish-queue')
+                               reads message ID, broadcasts via WebSocket
+```
+
+---
+
+### Execution Order (bottom → top in the tree)
+
+```
+① fetch-messages    → queries DB → 5 messages found
+② generate-ai-summary → reads messages → calls Gemini → summary text
+③ save-summary      → reads text → saves to DB → message id:18
+④ publish-summary   → reads id → broadcasts → ✅ Broadcasted to room group:2
+⑤ group-summary     → parent completes → ✅ Full pipeline complete
+```
+
+Each step literally cannot start until the step below it finishes — guaranteed by BullMQ's "waiting-children" state.
+
+---
+
+### Why This Architecture Matters (what to say in the presentation)
+
+**Scalability:** Each queue/worker can be scaled independently.
+- AI is slow → run 10 AI workers
+- Fetch is fast → 1 fetch worker is enough
+- In Phase 4: you had to scale EVERYTHING together even if only AI was slow
+
+**Fault isolation:** If the AI step fails, only the AI job retries. The fetch job (already completed) does NOT re-run. Each step's result is safe in Redis.
+
+**Monitoring:** You can see exactly which step is running, stuck, or failed. In Phase 4 it was a black box.
+
+---
+
+### How to Test (Demo)
+
+```bash
+# 1. First send some messages in any group via the browser
+
+# 2. Trigger the distributed flow:
+curl -X POST http://localhost:3000/distributed/trigger-now \
+  -H "Authorization: Bearer YOUR_TOKEN"
+
+# 3. Watch the backend terminal — you see each worker fire in order:
+# [scheduler-queue] Found 1 active group(s)
+# [fetch-queue]     Found 5 messages → returning to parent
+# [ai-queue]        Summary generated (156 chars)
+# [save-queue]      SYSTEM message saved → id:18
+# [publish-queue]   ✅ Broadcasted to room group:2
+
+# 4. The purple AI card appears live in the browser chat
+```
+
+---
+
+### Presentation Q&A — Phase 5
+
+**Q: What is a BullMQ Flow and how is it different from a regular job?**
+A regular job is a single unit of work added to one queue. A BullMQ Flow is a tree of jobs across multiple queues, added atomically. BullMQ tracks parent-child relationships in Redis and guarantees the parent only runs after all children complete.
+
+**Q: What is the "waiting-children" state?**
+A special BullMQ state for parent jobs. The parent is in Redis but blocked — its worker won't pick it up until every child job has reached "completed" state. Once the last child finishes, BullMQ automatically moves the parent to "waiting" so a worker can process it.
+
+**Q: How does data flow between workers?**
+Each worker's `process()` return value is stored in Redis. The next worker in the chain calls `job.getChildrenValues()` to read those stored results. It's like shared memory, but persisted in Redis so it survives restarts.
+
+**Q: Why use nested flows for sequential execution?**
+In a flat flow (all children at the same level), all children run in parallel. Nested flows make each level wait for the level below it first — giving sequential execution. Our pipeline needs sequence (you can't summarize before fetching, can't save before summarizing).
+
+**Q: What happens if one child job fails?**
+BullMQ retries the failed child (up to the configured `attempts` count). The parent stays in "waiting-children". If the child exhausts retries, it goes to "failed" state — the parent is never unblocked and also fails. Each failed job is stored in Redis and can be inspected.
+
+**Q: Why can each queue be scaled independently?**
+Every worker is a separate process that polls one specific queue. You can run 10 instances of the AI worker (each polling `ai-queue`) while running only 1 instance of the fetch worker. In Phase 4, scaling meant duplicating the entire pipeline.

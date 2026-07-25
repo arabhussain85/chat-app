@@ -15,18 +15,20 @@ import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
 import { GroupsModule } from './groups/groups.module';
 import { MessagesModule } from './messages/messages.module';
-import { ChatModule } from './chat/chat.module';       // ← Phase 3: WebSocket
-import { SummaryModule } from './summary/summary.module'; // ← Phase 4: AI Summaries
+import { ChatModule } from './chat/chat.module';
+import { SummaryModule } from './summary/summary.module';
+import { DistributedModule } from './summary-distributed/distributed.module'; // ← Phase 5
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    DatabaseModule,    // Prisma connection to PostgreSQL
-    AuthModule,        // POST /auth/register, POST /auth/login
-    GroupsModule,      // GET/POST /groups, POST /groups/:id/join
-    MessagesModule,    // GET/POST /groups/:id/messages
-    ChatModule,        // WebSocket gateway for real-time chat (Phase 3)
-    SummaryModule,     // BullMQ + Gemini AI daily summaries (Phase 4)
+    DatabaseModule,
+    AuthModule,
+    GroupsModule,
+    MessagesModule,
+    ChatModule,           // Phase 3: WebSocket
+    SummaryModule,        // Phase 4: single-queue AI summary
+    DistributedModule,    // Phase 5: multi-queue BullMQ Flows
   ],
 })
 export class AppModule {}
