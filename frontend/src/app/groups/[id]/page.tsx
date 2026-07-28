@@ -24,8 +24,7 @@
 //   6. invalidateQueries after sending → list refreshes immediately without waiting 10s
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-import { useEffect, useRef } from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getMessages, sendMessage, getGroup } from '@/lib/api';
@@ -39,12 +38,17 @@ export default function ChatPage() {
   const groupId = Number(params.id);
 
   const [content, setContent] = useState('');
+  const [mounted, setMounted] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const currentUser = getCurrentUser();
 
+  // Wait until we're in the browser before enabling queries —
+  // localStorage doesn't exist on the server so isLoggedIn() returns false there.
+  useEffect(() => { setMounted(true); }, []);
+
   useEffect(() => {
-    if (!isLoggedIn()) router.push('/auth');
-  }, []);
+    if (mounted && !isLoggedIn()) router.push('/auth');
+  }, [mounted]);
 
   // Auto-scroll whenever messages change
   useEffect(() => {
@@ -53,12 +57,12 @@ export default function ChatPage() {
 
   // ─── useQuery: fetch group info ──────────────────────────────────────────
   const { data: group } = useQuery({
-    queryKey: ['group', groupId],      // cache key includes groupId
+    queryKey: ['group', groupId],
     queryFn: async () => {
       const res = await getGroup(groupId);
       return res.data;
     },
-    enabled: isLoggedIn(),
+    enabled: mounted && isLoggedIn(),
   });
 
   // ─── useQuery: fetch messages WITH POLLING ───────────────────────────────
@@ -80,7 +84,7 @@ export default function ChatPage() {
       return res.data; // { data: Message[], meta: {...} }
     },
     refetchInterval: 10000,   // ← POLLING: re-run queryFn every 10 seconds
-    enabled: isLoggedIn(),
+    enabled: mounted && isLoggedIn(),
   });
 
   const messages: Message[] = messagesResponse?.data ?? [];
