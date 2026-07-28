@@ -71,7 +71,7 @@ export class SummaryProcessor extends WorkerHost {
         createdAt: { gte: since },
       },
       select: { groupId: true },
-      distinct: ['groupId'],   // DISTINCT = don't repeat the same groupId
+      distinct: ['groupId'], // DISTINCT = don't repeat the same groupId
     });
 
     this.logger.log(`Found ${activeGroups.length} active group(s)`);
@@ -121,24 +121,34 @@ export class SummaryProcessor extends WorkerHost {
 
     if (messages.length === 0) return;
 
-    this.logger.log(`Group "${group.name}" (id:${groupId}): ${messages.length} messages to summarize`);
+    this.logger.log(
+      `Group "${group.name}" (id:${groupId}): ${messages.length} messages to summarize`,
+    );
 
     // Format messages for the AI prompt
     // { sender: 'Arab', content: 'hello', time: '14:30' }
-    const formatted = messages.map(m => ({
+    const formatted = messages.map((m) => ({
       sender: m.user?.name ?? 'Unknown',
       content: m.content,
-      time: m.createdAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      time: m.createdAt.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     }));
 
     // ── Call Gemini AI (with fallback) ──────────────────────────
     let summaryText: string;
     try {
-      summaryText = await this.summaryService.generateSummary(formatted, group.name);
+      summaryText = await this.summaryService.generateSummary(
+        formatted,
+        group.name,
+      );
     } catch (aiErr: unknown) {
       // Gemini quota exceeded or unavailable → use local fallback summary
       const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
-      this.logger.warn(`Gemini unavailable (${msg.slice(0, 80)}) — using fallback summary`);
+      this.logger.warn(
+        `Gemini unavailable (${msg.slice(0, 80)}) — using fallback summary`,
+      );
       summaryText = this.summaryService.buildFallbackSummary(formatted);
     }
 
@@ -149,7 +159,9 @@ export class SummaryProcessor extends WorkerHost {
 
     // Build the header — shows the date range for the summary
     const dateStr = new Date().toLocaleDateString([], {
-      weekday: 'long', month: 'long', day: 'numeric',
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
     });
     const fullContent = `📋 Daily Summary — ${dateStr}\n\n${summaryText}`;
 

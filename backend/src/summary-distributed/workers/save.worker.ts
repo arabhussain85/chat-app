@@ -21,7 +21,7 @@ export class SaveWorker extends WorkerHost {
   constructor(private db: DatabaseService) {
     super();
   }
-
+ 
   async process(job: Job<{ groupId: number }>): Promise<number> {
     const { groupId } = job.data;
     this.logger.log(`[save-queue] Saving summary for group ${groupId}`);
@@ -36,7 +36,9 @@ export class SaveWorker extends WorkerHost {
     }
 
     const dateStr = new Date().toLocaleDateString([], {
-      weekday: 'long', month: 'long', day: 'numeric',
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
     });
 
     const saved = await this.db.message.create({

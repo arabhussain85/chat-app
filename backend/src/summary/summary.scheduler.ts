@@ -33,7 +33,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 
 export const SUMMARY_QUEUE = 'chat-summary';
-export const SUMMARY_JOB   = 'chat-summary-scheduler';
+export const SUMMARY_JOB = 'chat-summary-scheduler';
 
 @Injectable()
 export class SummaryScheduler implements OnModuleInit {
@@ -58,7 +58,7 @@ export class SummaryScheduler implements OnModuleInit {
     // repeat.every: milliseconds between runs
     await this.queue.add(
       SUMMARY_JOB,
-      {},  // no data needed — the processor queries the DB itself
+      {}, // no data needed — the processor queries the DB itself
       {
         jobId: 'daily-summary-repeatable',
         repeat: { every: 24 * 60 * 60 * 1000 },

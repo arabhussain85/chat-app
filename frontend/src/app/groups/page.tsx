@@ -39,7 +39,7 @@ export default function GroupsPage() {
 
   useEffect(() => {
     if (!isLoggedIn()) router.push('/auth');
-  }, []);
+  }, [router]);
 
   const { data: groups = [], isLoading } = useQuery<GroupData[]>({
     queryKey: ['groups'],

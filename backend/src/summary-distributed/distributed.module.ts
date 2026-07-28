@@ -70,22 +70,22 @@ import { DistributedController } from './distributed.controller';
     // Register the FlowProducer (creates parent-child job trees)
     BullModule.registerFlowProducer({ name: SUMMARY_FLOW_NAME }),
 
-    DatabaseModule,  // workers need Prisma
-    ChatModule,      // PublishWorker needs ChatGateway
+    DatabaseModule, // workers need Prisma
+    ChatModule, // PublishWorker needs ChatGateway
   ],
 
   providers: [
     // ── Workers (one per queue) ──────────────────────────────────
-    SchedulerWorker,       // scheduler-queue   — finds groups, creates flows
-    GroupSummaryWorker,    // group-summary-queue — parent, logs completion
-    FetchWorker,           // fetch-queue        — queries messages from DB
-    AiWorker,              // ai-queue           — calls Gemini
-    SaveWorker,            // save-queue         — saves SYSTEM message
-    PublishWorker,         // publish-queue      — broadcasts via WebSocket
+    SchedulerWorker, // scheduler-queue   — finds groups, creates flows
+    GroupSummaryWorker, // group-summary-queue — parent, logs completion
+    FetchWorker, // fetch-queue        — queries messages from DB
+    AiWorker, // ai-queue           — calls Gemini
+    SaveWorker, // save-queue         — saves SYSTEM message
+    PublishWorker, // publish-queue      — broadcasts via WebSocket
 
     // ── Services ─────────────────────────────────────────────────
-    DistributedSchedulerService,  // registers repeatable job on startup
-    SummaryService,               // Gemini AI logic (reused from Phase 4)
+    DistributedSchedulerService, // registers repeatable job on startup
+    SummaryService, // Gemini AI logic (reused from Phase 4)
   ],
 
   controllers: [DistributedController],

@@ -29,6 +29,6 @@ import { DatabaseModule } from '../database/database.module';
     }),
   ],
   providers: [ChatGateway], // register the gateway as a provider
-  exports: [ChatGateway],   // export so SummaryModule can use broadcastSystemMessage()
+  exports: [ChatGateway], // export so SummaryModule can use broadcastSystemMessage()
 })
 export class ChatModule {}

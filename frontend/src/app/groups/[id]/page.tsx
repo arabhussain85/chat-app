@@ -63,22 +63,28 @@ export default function ChatPage() {
 
   const [content, setContent] = useState('');
   const [connected, setConnected] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // mounted guard: localStorage only exists in the browser, not on the server.
+  // Without this, server renders "no messages" and client renders "loading" → mismatch.
+  useEffect(() => { setMounted(true); }, []);
+
   const currentUser = getCurrentUser();
 
   /* ── data fetching ── */
   const { data: group } = useQuery({
     queryKey: ['group', groupId],
     queryFn: async () => (await getGroup(groupId)).data,
-    enabled: isLoggedIn(),
+    enabled: mounted && isLoggedIn(),
   });
 
   const { data: msgRes, isLoading } = useQuery({
     queryKey: ['messages', groupId],
     queryFn: async () => (await getMessages(groupId)).data,
-    enabled: isLoggedIn(),
+    enabled: mounted && isLoggedIn(),
   });
 
   const messages: Message[] = msgRes?.data ?? [];
@@ -121,7 +127,7 @@ export default function ChatPage() {
       socket.off('disconnect');
       disconnectSocket();
     };
-  }, [groupId]);
+  }, [groupId, router, queryClient]);
 
   /* ── send ── */
   const handleSend = () => {
@@ -139,6 +145,10 @@ export default function ChatPage() {
     !!msg.user?.id && currentUser?.id === msg.user.id;
 
   /* ── render ── */
+  // Before hydration completes on the client, show skeleton so server
+  // and client render the exact same HTML → no hydration mismatch error.
+  if (!mounted) return <div style={{ height: '100vh' }}><SkeletonMessages /></div>;
+
   const shownDates = new Set<string>();
 
   return (

@@ -55,14 +55,19 @@ export class AiWorker extends WorkerHost {
 
     let summaryText: string;
     try {
-      summaryText = await this.summaryService.generateSummary(messages, group?.name ?? 'Group');
+      summaryText = await this.summaryService.generateSummary(
+        messages,
+        group?.name ?? 'Group',
+      );
     } catch {
       // Fallback if Gemini quota exceeded
       this.logger.warn(`[ai-queue] Gemini unavailable — using fallback`);
       summaryText = this.summaryService.buildFallbackSummary(messages);
     }
 
-    this.logger.log(`[ai-queue] Summary generated (${summaryText.length} chars)`);
+    this.logger.log(
+      `[ai-queue] Summary generated (${summaryText.length} chars)`,
+    );
     return summaryText;
   }
 }

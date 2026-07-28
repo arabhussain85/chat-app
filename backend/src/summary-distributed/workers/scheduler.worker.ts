@@ -36,8 +36,8 @@ import { SAVE_QUEUE } from './save.worker';
 import { PUBLISH_QUEUE } from './publish.worker';
 import { GROUP_SUMMARY_QUEUE } from './group-summary.worker';
 
-export const SCHEDULER_QUEUE   = 'scheduler-queue';
-export const SCHEDULER_JOB     = 'daily-summary-scheduler';
+export const SCHEDULER_QUEUE = 'scheduler-queue';
+export const SCHEDULER_JOB = 'daily-summary-scheduler';
 export const SUMMARY_FLOW_NAME = 'summary-flow';
 
 @Processor(SCHEDULER_QUEUE)
@@ -53,7 +53,9 @@ export class SchedulerWorker extends WorkerHost {
   }
 
   async process(job: Job): Promise<void> {
-    this.logger.log(`[scheduler-queue] Job #${job.id} started — finding active groups`);
+    this.logger.log(
+      `[scheduler-queue] Job #${job.id} started — finding active groups`,
+    );
 
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
@@ -64,7 +66,9 @@ export class SchedulerWorker extends WorkerHost {
       distinct: ['groupId'],
     });
 
-    this.logger.log(`[scheduler-queue] Found ${activeGroups.length} active group(s)`);
+    this.logger.log(
+      `[scheduler-queue] Found ${activeGroups.length} active group(s)`,
+    );
 
     if (activeGroups.length === 0) {
       this.logger.log('[scheduler-queue] Nothing to process — done.');
@@ -76,7 +80,9 @@ export class SchedulerWorker extends WorkerHost {
       await this.createGroupFlow(groupId, since);
     }
 
-    this.logger.log(`[scheduler-queue] Created ${activeGroups.length} flow(s) in Redis`);
+    this.logger.log(
+      `[scheduler-queue] Created ${activeGroups.length} flow(s) in Redis`,
+    );
   }
 
   // ── createGroupFlow ────────────────────────────────────────────────
@@ -97,37 +103,45 @@ export class SchedulerWorker extends WorkerHost {
       data: { groupId },
       opts: { attempts: 2 },
 
-      children: [{
-        // ── LEVEL 2: publish (runs after save) ─────────────────────
-        name: 'publish-summary',
-        queueName: PUBLISH_QUEUE,
-        data: { groupId },
-        opts: { attempts: 2 },
-
-        children: [{
-          // ── LEVEL 3: save (runs after AI) ────────────────────────
-          name: 'save-summary',
-          queueName: SAVE_QUEUE,
+      children: [
+        {
+          // ── LEVEL 2: publish (runs after save) ─────────────────────
+          name: 'publish-summary',
+          queueName: PUBLISH_QUEUE,
           data: { groupId },
           opts: { attempts: 2 },
 
-          children: [{
-            // ── LEVEL 4: AI (runs after fetch) ─────────────────────
-            name: 'generate-ai-summary',
-            queueName: AI_QUEUE,
-            data: { groupId },
-            opts: { attempts: 2 },
+          children: [
+            {
+              // ── LEVEL 3: save (runs after AI) ────────────────────────
+              name: 'save-summary',
+              queueName: SAVE_QUEUE,
+              data: { groupId },
+              opts: { attempts: 2 },
 
-            children: [{
-              // ── LEVEL 5: fetch (runs FIRST — leaf) ───────────────
-              name: 'fetch-messages',
-              queueName: FETCH_QUEUE,
-              data: { groupId, since: since.toISOString() },
-              opts: { attempts: 3 },
-            }],
-          }],
-        }],
-      }],
+              children: [
+                {
+                  // ── LEVEL 4: AI (runs after fetch) ─────────────────────
+                  name: 'generate-ai-summary',
+                  queueName: AI_QUEUE,
+                  data: { groupId },
+                  opts: { attempts: 2 },
+
+                  children: [
+                    {
+                      // ── LEVEL 5: fetch (runs FIRST — leaf) ───────────────
+                      name: 'fetch-messages',
+                      queueName: FETCH_QUEUE,
+                      data: { groupId, since: since.toISOString() },
+                      opts: { attempts: 3 },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
     });
 
     this.logger.log(`[scheduler-queue] Flow created for group ${groupId}`);

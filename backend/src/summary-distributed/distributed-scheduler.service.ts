@@ -14,9 +14,7 @@ import { SCHEDULER_QUEUE, SCHEDULER_JOB } from './workers/scheduler.worker';
 export class DistributedSchedulerService implements OnModuleInit {
   private readonly logger = new Logger(DistributedSchedulerService.name);
 
-  constructor(
-    @InjectQueue(SCHEDULER_QUEUE) private schedulerQueue: Queue,
-  ) {}
+  constructor(@InjectQueue(SCHEDULER_QUEUE) private schedulerQueue: Queue) {}
 
   async onModuleInit() {
     // Remove old schedule to avoid duplicates on restart

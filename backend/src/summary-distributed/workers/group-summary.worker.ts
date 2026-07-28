@@ -26,12 +26,13 @@ export const GROUP_SUMMARY_QUEUE = 'group-summary-queue';
 export class GroupSummaryWorker extends WorkerHost {
   private readonly logger = new Logger(GroupSummaryWorker.name);
 
-  async process(job: Job<{ groupId: number }>): Promise<void> {
+  process(job: Job<{ groupId: number }>): Promise<void> {
     // By the time this runs, the entire pipeline is complete.
     // fetch → ai → save → publish all succeeded.
     this.logger.log(
       `[group-summary-queue] ✅ Full pipeline complete for group ${job.data.groupId} ` +
-      `(job #${job.id})`,
+        `(job #${job.id})`,
     );
+    return Promise.resolve();
   }
 }

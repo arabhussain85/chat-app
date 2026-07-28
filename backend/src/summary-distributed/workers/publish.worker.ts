@@ -33,7 +33,9 @@ export class PublishWorker extends WorkerHost {
 
   async process(job: Job<{ groupId: number }>): Promise<void> {
     const { groupId } = job.data;
-    this.logger.log(`[publish-queue] Broadcasting summary for group ${groupId}`);
+    this.logger.log(
+      `[publish-queue] Broadcasting summary for group ${groupId}`,
+    );
 
     // Read saved message ID from the save-queue child result
     const childValues = await job.getChildrenValues<number>();

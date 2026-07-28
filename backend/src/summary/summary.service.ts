@@ -53,7 +53,7 @@ export class SummaryService {
 
     // Format messages into a readable transcript for the AI
     const transcript = messages
-      .map(m => `[${m.time}] ${m.sender}: ${m.content}`)
+      .map((m) => `[${m.time}] ${m.sender}: ${m.content}`)
       .join('\n');
 
     // The PROMPT — what we ask Gemini to do.
@@ -70,7 +70,9 @@ Focus on: decisions made, problems solved, topics discussed, and what is coming 
 Format each bullet with "•" and keep each point under 15 words.
 Start directly with the bullets — no intro sentence needed.`;
 
-    this.logger.log(`Calling Gemini for group "${groupName}" (${messages.length} messages)`);
+    this.logger.log(
+      `Calling Gemini for group "${groupName}" (${messages.length} messages)`,
+    );
 
     // generateText() — the main function from the Vercel AI SDK
     // model: google('gemini-1.5-flash') → use Gemini 1.5 Flash (fast, free tier)
@@ -93,12 +95,12 @@ Start directly with the bullets — no intro sentence needed.`;
   buildFallbackSummary(
     messages: Array<{ sender: string; content: string }>,
   ): string {
-    const uniqueSenders = [...new Set(messages.map(m => m.sender))];
-    const topics = messages.slice(0, 3).map(m => m.content.slice(0, 50));
+    const uniqueSenders = [...new Set(messages.map((m) => m.sender))];
+    const topics = messages.slice(0, 3).map((m) => m.content.slice(0, 50));
 
     return [
       `• ${messages.length} messages exchanged by ${uniqueSenders.join(', ')}`,
-      ...topics.map(t => `• "${t}${t.length === 50 ? '...' : ''}"`),
+      ...topics.map((t) => `• "${t}${t.length === 50 ? '...' : ''}"`),
     ].join('\n');
   }
 }

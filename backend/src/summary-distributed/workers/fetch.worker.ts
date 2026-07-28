@@ -31,7 +31,9 @@ export class FetchWorker extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ groupId: number; since: string }>): Promise<FetchedMessage[]> {
+  async process(
+    job: Job<{ groupId: number; since: string }>,
+  ): Promise<FetchedMessage[]> {
     const { groupId, since } = job.data;
     this.logger.log(`[fetch-queue] Fetching messages for group ${groupId}`);
 
@@ -45,13 +47,18 @@ export class FetchWorker extends WorkerHost {
       orderBy: { createdAt: 'asc' },
     });
 
-    const formatted: FetchedMessage[] = messages.map(m => ({
+    const formatted: FetchedMessage[] = messages.map((m) => ({
       sender: m.user?.name ?? 'Unknown',
       content: m.content,
-      time: m.createdAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      time: m.createdAt.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     }));
 
-    this.logger.log(`[fetch-queue] Found ${formatted.length} messages → returning to parent`);
+    this.logger.log(
+      `[fetch-queue] Found ${formatted.length} messages → returning to parent`,
+    );
 
     // Returning data here stores it in Redis
     // The ai.worker reads it via: job.getChildrenValues()

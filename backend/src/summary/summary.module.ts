@@ -50,13 +50,13 @@ import { SummaryController } from './summary.controller';
     // After this, @InjectQueue('chat-summary') works in other classes.
     BullModule.registerQueue({ name: SUMMARY_QUEUE }),
 
-    DatabaseModule,   // SummaryProcessor needs Prisma (DatabaseService)
-    ChatModule,       // SummaryProcessor needs ChatGateway (to broadcast)
+    DatabaseModule, // SummaryProcessor needs Prisma (DatabaseService)
+    ChatModule, // SummaryProcessor needs ChatGateway (to broadcast)
   ],
   providers: [
-    SummaryScheduler,  // schedules the repeatable job
-    SummaryProcessor,  // processes jobs (the worker)
-    SummaryService,    // calls Gemini AI
+    SummaryScheduler, // schedules the repeatable job
+    SummaryProcessor, // processes jobs (the worker)
+    SummaryService, // calls Gemini AI
   ],
   controllers: [SummaryController],
 })

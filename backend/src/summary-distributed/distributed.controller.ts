@@ -11,6 +11,8 @@ export class DistributedController {
   @Post('trigger-now')
   async triggerNow() {
     await this.scheduler.triggerNow();
-    return { message: 'Distributed flow queued — watch backend logs for the pipeline' };
+    return {
+      message: 'Distributed flow queued — watch backend logs for the pipeline',
+    };
   }
 }

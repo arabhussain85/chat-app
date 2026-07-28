@@ -26,9 +26,9 @@ import { DistributedModule } from './summary-distributed/distributed.module'; //
     AuthModule,
     GroupsModule,
     MessagesModule,
-    ChatModule,           // Phase 3: WebSocket
-    SummaryModule,        // Phase 4: single-queue AI summary
-    DistributedModule,    // Phase 5: multi-queue BullMQ Flows
+    ChatModule, // Phase 3: WebSocket
+    SummaryModule, // Phase 4: single-queue AI summary
+    DistributedModule, // Phase 5: multi-queue BullMQ Flows
   ],
 })
 export class AppModule {}
