@@ -5,11 +5,9 @@ import {
   UpdateQuery,
   PipelineStage,
   Types,
-  mongo,
+  QueryFilter,
+  ClientSession,
 } from 'mongoose';
-
-// In mongoose 9, FilterQuery was removed; use mongo.Filter<T> (re-exported from mongodb).
-type FilterQuery<T> = mongo.Filter<T>;
 
 export abstract class BaseRepository<T extends Document> {
   constructor(protected readonly model: Model<T>) {}
@@ -18,12 +16,12 @@ export abstract class BaseRepository<T extends Document> {
     return this.model.findById(id).exec();
   }
 
-  findOne(filter: FilterQuery<T>) {
-    return this.model.findOne(filter as any).exec();
+  findOne(filter: QueryFilter<T>) {
+    return this.model.findOne(filter).exec();
   }
 
-  findMany(filter: FilterQuery<T> = {} as FilterQuery<T>) {
-    return this.model.find(filter as any).exec();
+  findMany(filter: QueryFilter<T> = {}) {
+    return this.model.find(filter).exec();
   }
 
   create(data: Partial<T>) {
@@ -42,16 +40,16 @@ export abstract class BaseRepository<T extends Document> {
 
   // Cursor pagination — returns `limit` docs older than `cursor` (a createdAt ISO string)
   async paginate(
-    filter: FilterQuery<T>,
+    filter: QueryFilter<T>,
     cursor: string | undefined,
     limit: number,
   ) {
-    const query: FilterQuery<T> = cursor
+    const query: QueryFilter<T> = cursor
       ? { ...filter, createdAt: { $lt: new Date(cursor) } }
       : filter;
 
     const docs = await this.model
-      .find(query as any)
+      .find(query)
       .sort({ createdAt: -1 })
       .limit(limit + 1)
       .exec();
@@ -71,7 +69,7 @@ export abstract class BaseRepository<T extends Document> {
 
   // Wrap multiple operations in a Mongoose session (transaction)
   async withTransaction<R>(
-    fn: (session: Awaited<ReturnType<Model<T>['db']['startSession']>>) => Promise<R>,
+    fn: (session: ClientSession) => Promise<R>,
   ): Promise<R> {
     const session = await this.model.db.startSession();
     session.startTransaction();
