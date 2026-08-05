@@ -1,10 +1,17 @@
 // src/database/database.module.ts
-import { Global, Module } from '@nestjs/common';
-import { DatabaseService } from './database.service';
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 
-@Global()
 @Module({
-  providers: [DatabaseService],
-  exports: [DatabaseService],  // ← this line must be here
+  imports: [
+    MongooseModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: (config: ConfigService) => ({
+        uri: config.get<string>('DATABASE_URL'),
+      }),
+      inject: [ConfigService],
+    }),
+  ],
 })
 export class DatabaseModule {}
